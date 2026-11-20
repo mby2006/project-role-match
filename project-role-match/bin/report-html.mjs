@@ -675,3 +675,269 @@ ${gaps}
 </html>
 `;
 }
+
+// ---------------------------------------------------------------------------
+// schemaVersion 2 — interview pack renderer (v1 renderReportHtml above untouched)
+// ---------------------------------------------------------------------------
+
+// v2-only styles kept separate from the frozen v1 `styles` constant.
+const stylesV2 = `
+.decision-card {
+  border-left: 4px solid var(--accent);
+  background: linear-gradient(180deg, var(--accent-soft), var(--surface) 90px);
+}
+.decision-grid { display: grid; gap: 16px; margin-top: 18px; }
+.decision-grid > div { padding-left: 12px; border-left: 2px solid var(--border-strong); }
+.decision-grid dt {
+  margin: 0;
+  font-size: 11px;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.decision-grid dd { margin: 4px 0 0; font-size: 14.5px; }
+.highlight-list { margin: 4px 0 0; padding-left: 1.2em; }
+.highlight-list li { margin: 3px 0; }
+.baseline-notice {
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--warn-soft);
+  border: 1px solid var(--warn);
+  color: var(--warn);
+  font-size: 13.5px;
+}
+.jd-table-wrap { overflow-x: auto; margin-top: 16px; }
+.jd-table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+.jd-table th, .jd-table td {
+  padding: 9px 10px;
+  border: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+.jd-table th { background: var(--surface-2); font-weight: 600; white-space: nowrap; }
+.jd-table code { white-space: nowrap; }
+.status {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.status-verified { background: var(--accent-soft); color: var(--accent); }
+.status-partial { background: var(--warn-soft); color: var(--warn); }
+.status-unverified, .status-not-implemented { background: var(--code-bg); color: var(--muted); }
+.deliverable { margin-top: 22px; }
+.deliverable h3 { margin: 0 0 10px; font-size: 17px; }
+.mini-label {
+  display: inline-block;
+  margin: 14px 0 4px;
+  font-size: 11px;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.bullet-list { margin: 0; padding-left: 1.2em; }
+.bullet-list li { margin: 8px 0; }
+.bullet-meta { color: var(--muted); font-size: 12px; }
+.script-tabs { display: grid; gap: 10px; margin-top: 6px; }
+.script-block summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 14px;
+  padding: 8px 0;
+  list-style: none;
+}
+.script-block summary::-webkit-details-marker { display: none; }
+.script-block summary::before { content: "▸ "; color: var(--accent); }
+.script-block[open] summary::before { content: "▾ "; }
+.followup { margin: 6px 0; padding: 10px 14px; border-radius: 8px; background: var(--surface-2); font-size: 13.5px; }
+.followup .parent { color: var(--muted); font-size: 12px; }
+.followup .unknown { margin-top: 6px; color: var(--warn); }
+`;
+
+function statusClass(status) {
+  if (status === "已证实") return "status-verified";
+  if (status === "部分证实") return "status-partial";
+  return "status-unverified";
+}
+
+function renderEvidenceList(evidence) {
+  return evidence
+    .map((citation) => `<li><a href="../${escapeHtml(citation.href)}"><code>${escapeHtml(citation.path)}</code></a><span class="lines">${citationLine(citation)}</span></li>`)
+    .join("\n");
+}
+
+export function renderReportHtmlV2(report, v2) {
+  const citationByTitle = new Map(report.matches.map((match) => [match.title, match.evidence]));
+  const matchByTitle = new Map(report.matches.map((match) => [match.title, match]));
+
+  const highlights = v2.decision.highlights.map((title) => {
+    const data = v2.deliverablesByTitle.get(title);
+    return `<li><strong>${escapeHtml(title)}</strong>${data?.pitch ? ` — ${renderInline(data.pitch)}` : ""}</li>`;
+  }).join("");
+  const avoid = [
+    ...v2.avoid.map((item) => `<li>${renderInline(item.text)}</li>`),
+    ...report.gaps.map((gap) => `<li>${renderInline(gap)}</li>`),
+  ].join("");
+
+  const jdRows = v2.jdItems.map((item) => {
+    const refs = item.evidenceRefs.length
+      ? item.evidenceRefs.map((ref) => `<code>${escapeHtml(ref)}</code>`).join("、")
+      : "—";
+    return `<tr><td><code>${escapeHtml(item.id)}</code></td><td>${renderInline(item.text)}</td><td>${item.priority === "must" ? "必备" : "加分"}</td><td><span class="status ${statusClass(item.status)}">${escapeHtml(item.status)}</span></td><td>${refs}</td></tr>`;
+  }).join("\n");
+
+  const jdDetails = v2.jdItems.map((item) => {
+    const linked = [];
+    for (const [title, match] of matchByTitle) {
+      if (match.evidence.some((citation) => item.evidenceRefs.includes(evidenceIdLocal(citation)))) linked.push(title);
+    }
+    const blocks = linked.map((title) => {
+      const match = matchByTitle.get(title);
+      const analysis = match.analysis
+        ? `<div class="block"><h3>执行流程</h3>${renderRichText(match.analysis.flow)}</div>
+<div class="block"><h3>设计取舍</h3>${renderRichText(match.analysis.tradeoffs)}</div>
+<div class="block"><h3>适用边界</h3>${renderRichText(match.analysis.limits)}</div>`
+        : "";
+      return `<div class="block"><h3>证据来源：${escapeHtml(title)}</h3><ul class="evidence">${renderEvidenceList(match.evidence)}</ul></div>
+<div class="block"><h3>项目做法</h3>${renderRichText(match.finding)}</div>${analysis}`;
+    }).join("\n");
+    return `<article class="card match" id="jd-${escapeHtml(item.id)}">
+<div class="match-head"><span class="match-index">${escapeHtml(item.id)}</span><div><span class="badge ${statusClass(item.status)}">${escapeHtml(item.status)}</span><h2>${renderInline(item.text)}</h2></div></div>
+<p class="requirement"><span class="label">优先级</span>${item.priority === "must" ? "必备" : "加分"}${item.note ? `　<span class="label">说明</span>${renderInline(item.note)}` : ""}</p>
+${blocks || '<div class="block"><h3>证据来源</h3><p class="empty">无命中证据，见待核实事项。</p></div>'}
+</article>`;
+  }).join("\n");
+
+  const deliverables = v2.decision.highlights.map((title, index) => {
+    const data = v2.deliverablesByTitle.get(title);
+    if (!data) return "";
+    const bullets = (data.resumeBullets ?? []).map((bullet) => {
+      const meta = bullet.layer === "user-confirmed" ? "用户确认" : "源码可证";
+      const result = bullet.result ? `<br><span class="bullet-meta">量化结果：${renderInline(bullet.result)}</span>` : "";
+      return `<li>${renderRichText(bullet.text)}${result}<br><span class="bullet-meta">${meta} · ${bullet.kind === "result" ? "成果型" : "行为型"}</span></li>`;
+    }).join("");
+    const scripts = data.scripts
+      ? `<span class="mini-label">分时长讲稿</span><div class="script-tabs">
+<details class="script-block"><summary>1 分钟</summary><div>${renderRichText(data.scripts["1min"])}</div></details>
+<details class="script-block"><summary>3 分钟</summary><div>${renderRichText(data.scripts["3min"])}</div></details>
+<details class="script-block"><summary>5 分钟</summary><div>${renderRichText(data.scripts["5min"])}</div></details>
+</div>`
+      : "";
+    const followups = (data.followups ?? []).map((followup) => {
+      const parent = data.questions?.[followup.parentIndex]?.question ?? "主问题";
+      const unknown = followup.whenUnknown ? `<div class="unknown">不会时：${renderInline(followup.whenUnknown)}</div>` : "";
+      return `<div class="followup"><div class="parent">承接：${renderInline(parent)}</div><div>追问：${renderInline(followup.question)}</div><div>答：${renderRichText(followup.answer)}</div>${unknown}</div>`;
+    }).join("");
+    return `<article class="card deliverable" id="deliverable-${index + 1}">
+<h3>${index + 1}. ${escapeHtml(title)}</h3>
+${bullets ? `<span class="mini-label">简历 bullet</span><ul class="bullet-list">${bullets}</ul>` : ""}
+${scripts}
+${followups ? `<span class="mini-label">追问树</span>${followups}` : ""}
+<span class="mini-label">证据</span><ul class="evidence">${renderEvidenceList(citationByTitle.get(title) ?? [])}</ul>
+</article>`;
+  }).join("\n");
+
+  const unverified = v2.jdItems.filter((item) => item.status === "未证实" || item.status === "明确未实现");
+  const gapItems = [
+    ...report.gaps.map((gap) => `<li>${renderRichText(gap)}</li>`),
+    ...unverified.map((item) => `<li>岗位要求 <code>${escapeHtml(item.id)}</code>（${renderInline(item.text)}）：${escapeHtml(item.status)}，面试时如实说明边界，不宣称已实现。</li>`),
+  ].join("");
+  const notice = v2.jdSource === "role-baseline"
+    ? `<p class="baseline-notice">⚠ ${renderInline(v2.jdLabel)}。本分析基于 AI 依据岗位名称生成的通用岗位画像，并非用户提供的真实 JD，建议补充 JD 后复核。</p>`
+    : "";
+  const tocJd = v2.jdItems.map((item) => `<a href="#jd-${escapeHtml(item.id)}"><span>JD</span>${escapeHtml(item.text)}</a>`).join("\n");
+
+  return `<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>${escapeHtml(report.role)} · 面试作战包</title>
+<script>
+try {
+  const theme = localStorage.getItem("${themeStorageKey}");
+  if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
+} catch {}
+</script>
+<style>${styles}\n${stylesV2}</style>
+</head>
+<body>
+<a class="skip" href="#main">跳到正文</a>
+<div class="layout">
+<aside class="sidebar">
+<p class="brand">project-role-match</p>
+<nav aria-label="报告目录">
+<a href="#decision"><span>00</span>30 秒决策卡</a>
+<a href="#jd-matrix"><span>01</span>岗位要求对照</a>
+${tocJd}
+<a href="#deliverables"><span>02</span>求职交付物</a>
+${gapItems ? '<a href="#gaps"><span>--</span>待核实事项</a>' : ""}
+</nav>
+<p class="sidebar-note">${report.matches.length} 个亮点<br>${v2.jdItems.length} 条岗位要求</p>
+</aside>
+<main id="main">
+<header class="hero">
+<p class="eyebrow">证据化面试作战包</p>
+<h1>${escapeHtml(report.role)}</h1>
+<p class="hero-sub">决策卡 · 岗位逐条对照 · 可直接使用的简历与讲稿</p>
+</header>
+<section class="card decision-card" id="decision">
+<div class="overview-head"><h2>30 秒决策卡</h2></div>
+${notice}
+<dl class="decision-grid">
+<div><dt>匹配结论</dt><dd>${renderRichText(v2.decision.conclusion)}</dd></div>
+<div><dt>主打亮点</dt><dd><ul class="highlight-list">${highlights}</ul></dd></div>
+<div><dt>一句话介绍</dt><dd>${renderRichText(v2.decision.pitch)}</dd></div>
+<div><dt>适合岗位</dt><dd>${renderRichText(v2.decision.suitableRoles)}</dd></div>
+<div><dt>不要讲的点</dt><dd><ul class="highlight-list">${avoid || "<li>无。</li>"}</ul></dd></div>
+</dl>
+</section>
+<section class="card" id="jd-matrix" style="margin-top:24px">
+<div class="overview-head"><h2>岗位要求逐条对照</h2><div class="stats"><span><strong>${v2.jdItems.length}</strong>条要求</span></div></div>
+<p class="hero-sub">${renderInline(v2.jdLabel)}</p>
+<div class="jd-table-wrap"><table class="jd-table">
+<thead><tr><th>编号</th><th>要求</th><th>优先级</th><th>匹配度</th><th>证据引用</th></tr></thead>
+<tbody>${jdRows}</tbody>
+</table></div>
+</section>
+<h2 class="details-heading">岗位要求下钻（证据分析）</h2>
+${jdDetails}
+<h2 class="details-heading" id="deliverables">求职交付物</h2>
+${deliverables}
+${gapItems ? `<section class="gaps" id="gaps"><h2>待核实事项</h2><ul>${gapItems}</ul></section>` : ""}
+<footer class="footer">由 project-role-match 生成 · 源码链接相对于本报告所在目录</footer>
+</main>
+</div>
+<button class="theme-toggle" id="theme-toggle" type="button" aria-label="切换主题"><span class="dot" aria-hidden="true"></span><span id="theme-label">深色</span></button>
+<script>
+(() => {
+  const root = document.documentElement;
+  const button = document.getElementById("theme-toggle");
+  const label = document.getElementById("theme-label");
+  const current = () => root.dataset.theme || (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+  const sync = () => {
+    const dark = current() === "dark";
+    label.textContent = dark ? "浅色" : "深色";
+    button.setAttribute("aria-label", dark ? "切换到浅色主题" : "切换到深色主题");
+  };
+  button.addEventListener("click", () => {
+    const next = current() === "dark" ? "light" : "dark";
+    root.dataset.theme = next;
+    try { localStorage.setItem("${themeStorageKey}", next); } catch {}
+    sync();
+  });
+  sync();
+})();
+</script>
+</body>
+</html>
+`;
+}
+
+function evidenceIdLocal(citation) {
+  return `${citation.path}:${citation.startLine}`;
+}

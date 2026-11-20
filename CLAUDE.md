@@ -4,7 +4,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 项目定位
 
-这是一个 Agent Skill 仓库：外层是分发仓库，内层 `project-role-match/` 是自包含、可安装的 Skill。它把目标岗位/JD 与项目源码对照，由智能体生成带源码证据的面试准备报告；随包 Node CLI 负责引用校验、质量门禁、Markdown/HTML 渲染、门禁回执和产物校验。
+这是一个 Agent Skill 仓库：外层是分发仓库，内层 `project-role-match/` 是自包含、可安装的 Skill。它把目标岗位/JD 与项目源码对照，由智能体生成带源码证据的面试作战包；随包 Node CLI 负责引用校验、质量门禁、Markdown/HTML 渲染、门禁回执和产物校验。
+
+输入顶层 `schemaVersion` 决定报告形态：`"2"` 生成证据化面试作战包（决策卡 → 岗位逐条对照 → 求职交付物 → 待核实），缺省或 `"1"` 生成旧版源码报告，仅为兼容历史输入保留。`=1` 的渲染、门禁与九个 golden 基线逐字节冻结，改动只能落在 `=2` 分支。
 
 报告写入目标项目的 `.project-role-match/`，每次 `write` 产出同名的 `.md`、`.html` 和 `.receipt.json`。该目录已被 `.gitignore` 忽略。
 
@@ -16,7 +18,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 npm test                                  # CLI + golden + metadata 测试
 node --test test/cli.test.mjs             # 只跑 CLI 测试
 node --test --test-name-pattern "strict" test/cli.test.mjs   # 只跑匹配的用例
-npm run test:golden                       # 只跑三个示例的 golden 测试
+npm run test:golden                       # 只跑四个示例的 golden 测试
 npm run test:update-golden                # 有意修改报告/HTML/回执后刷新基线
 npm run doctor                            # 检查安装后的 Skill 文件是否齐全
 npm run release:prepare -- patch          # 发版准备；也可 minor / major / x.y.z
@@ -48,15 +50,19 @@ node project-role-match/bin/project-role-match.mjs verify \
 
 `bin/project-role-match.mjs` 是唯一入口，按顺序：
 
-1. 校验 JSON 输入并规范化匹配点（`role/basis/scope/matches/gaps/coverage`）
-2. 逐条核对引用：文件存在、路径不越界、行号从 1 开始、摘录逐行完全匹配；换行统一为 LF
-3. 运行质量门禁（`report-quality.mjs`）
-4. 渲染 Markdown 和独立 HTML（`report-html.mjs`）
-5. `write` 时并发生成三个文件：`.md`、`.html`、`.receipt.json`；三份文件共享同一序号，写入失败会清理
-6. `verify` 时读取回执，校验 schema、质量状态、产物路径边界、文件存在性、SHA-256 和字节数
+1. 读取输入并识别 `schemaVersion`（缺省 `1`）；`=2` 时先做字段级前置校验（jd/candidate/decision/matches 新字段、证据引用命中、匹配度映射、量化数字来源），失败即非零退出、不写文件、不进门禁、不进回执
+2. 校验 JSON 输入并规范化匹配点（`role/basis/scope/matches/gaps/coverage`）
+3. 逐条核对引用：文件存在、路径不越界、行号从 1 开始、摘录逐行完全匹配；换行统一为 LF
+4. 运行质量门禁（`report-quality.mjs`，四道 gate）
+5. 渲染 Markdown 和独立 HTML：`=1` 用冻结的 `renderMarkdown`/`renderReportHtml`，`=2` 用 `renderMarkdownV2`/`renderReportHtmlV2`（v2 专用样式 `stylesV2` 与 v1 的 `styles` 分离，避免改动 v1 字节）
+6. `write` 时并发生成三个文件：`.md`、`.html`、`.receipt.json`；三份文件共享同一序号，写入失败会清理
+7. `verify` 时读取回执，校验 schema、质量状态、产物路径边界、文件存在性、SHA-256 和字节数
 
 关键设计：
 
+- `schemaVersion` 不进 `quality`、不进回执、不进 stdout；回执 schema 恒为 `project-role-match.receipt/1`。`buildReceipt` 不感知版本。
+- `=1` 分支全部冻结：不加任何 warning、不改门禁、不改渲染、不改回执。新能力只能加在 `=2` 分支。
+- `=2` 的匹配度由 `jd.items[].level`（verified/partial/unverified/not-implemented）经固定映射表回填 `status`，模型不得手填；手填与映射不一致会报错。未证实/明确未实现的要求并入待核实。
 - `--quality standard`（默认）把结构问题记为 warnings；`--quality strict` 直接阻止写入。新报告、示例和 golden 一律使用 strict。
 - 门禁包括：category + analysis 完整、每个匹配点至少 3 道追问、分类覆盖（`coverage` 声明或 `min(3, 匹配点数)` 个不同领域）、标题唯一。追问超过 5 道只提示。
 - 回执 schema 为 `project-role-match.receipt/1`，包含四道 gate（citations/structure/questions/coverage）、错误/警告、统计摘要和两个产物的 SHA-256。
@@ -72,11 +78,12 @@ node project-role-match/bin/project-role-match.mjs verify \
 
 ## 测试与 golden
 
-- `test/cli.test.mjs`：CLI 行为、安装后副本、引用校验、质量门禁、并发、回执、verify、HTML 转义
-- `test/golden.test.mjs`：对 `booking`（后端）、`search`（前端）、`rag`（AI）三个示例跑 strict，逐字节比对 Markdown/HTML，并比对规范化后的回执
+- `test/cli.test.mjs`：CLI 行为、安装后副本、引用校验、质量门禁、并发、回执、verify、HTML 转义，以及 schemaVersion 2 的双模式/前置校验/来源标注
+- `test/golden.test.mjs`：对 `booking`、`search`、`rag`、`booking-interviewpack` 四个示例跑 strict，逐字节比对 Markdown/HTML，并比对规范化后的回执
 - `test/golden-helpers.mjs`：示例注册表、临时工作区渲染、回执规范化
 - 回执在 golden 中会把 `tool.version`、`generatedAt` 和产物文件名中的日期替换为占位符；报告正文和 HTML 不含时间戳
-- 只要有意改变报告文本、HTML 模板/CSS/JS 或回执结构，就必须运行 `npm run test:update-golden` 并审查基线 diff；否则不要更新
+- `=1` 的九个 golden 已冻结，绝不能刷新；`=2` 基线（booking-interviewpack 三件套）由 `test/golden-helpers.mjs` 注册表新增项驱动，`scripts/update-golden.mjs` 与 `golden.test.mjs` 都遍历注册表，无需改动。新增基线须独立生成并在快照之后纳入 diff 审阅。
+- 只要有意改变报告文本、HTML 模板/CSS/JS 或回执结构，就必须刷新对应基线并审查 diff；但 `=1` 分支永远不刷新。
 - `.gitattributes` 强制 LF；golden 测试逐字节比较，避免 Windows CRLF 漂移
 
 ## 示例
@@ -86,8 +93,9 @@ node project-role-match/bin/project-role-match.mjs verify \
 | `examples/booking` | 后端开发 | 数据库唯一约束、重复请求 |
 | `examples/search` | 前端开发 | 防抖、AbortController、可访问组合框 |
 | `examples/rag` | AI 应用开发 | 切分/检索阈值、重试、离线评测 |
+| `examples/booking` + `booking-interviewpack-report.json` | Java 后端工程师（无 JD） | schemaVersion 2 作战包：通用岗位画像、逐条对照、简历 bullet、讲稿与追问树 |
 
-示例项目是报告输入的可引用 fixture，不是可运行应用。
+示例项目是报告输入的可引用 fixture，不是可运行应用。前三套是 `=1` 旧版输入，最后一套是 `=2` 作战包输入。
 
 ## 发布
 

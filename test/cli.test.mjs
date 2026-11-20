@@ -394,3 +394,108 @@ test("html output escapes report content and stays offline", async (t) => {
   assert.match(html, /&lt;script&gt;alert\(&quot;x&quot;\)&lt;\/script&gt;/);
   assert.doesNotMatch(html, /https?:\/\//);
 });
+
+// ---- schemaVersion 2 — evidence-backed interview pack ----
+
+const v2Input = fileURLToPath(new URL("../examples/booking-interviewpack-report.json", import.meta.url));
+
+async function copyV2Project(destination) {
+  await cp(example, destination, {
+    recursive: true,
+    filter: (source) => !source.split(sep).includes(".project-role-match"),
+  });
+}
+
+async function draftV2(folder, edit) {
+  const manifest = JSON.parse(await readFile(v2Input, "utf8"));
+  edit(manifest);
+  const path = join(folder, "input-v2.json");
+  await writeFile(path, JSON.stringify(manifest), "utf8");
+  return path;
+}
+
+test("schemaVersion 2 produces the four-section interview pack", async (t) => {
+  const folder = await workspace(t);
+  const root = join(folder, "project");
+  await copyV2Project(root);
+  const written = JSON.parse((await invoke("write", root, v2Input, cli, ["--quality", "strict"])).stdout);
+  assert.equal(written.ok, true);
+  const md = await readFile(written.path, "utf8");
+  assert.match(md, /面试作战包/);
+  assert.match(md, /## 30 秒决策卡[\s\S]*## 岗位要求逐条对照[\s\S]*## 求职交付物[\s\S]*## 待核实事项/);
+  assert.doesNotMatch(md, /## 知识点详解/);
+  assert.match(md, /\| JD-01 \|.*已证实/);
+  assert.match(md, /\| JD-03 \|.*未证实/);
+  assert.match(md, /本分析基于 AI 依据岗位名称生成的通用岗位画像/);
+  assert.match(md, /简历 bullet[\s\S]*用户确认[\s\S]*成果型/);
+  assert.match(md, /追问树[\s\S]*不会时/);
+  const html = await readFile(written.htmlPath, "utf8");
+  assert.match(html, /面试作战包/);
+  assert.match(html, /30 秒决策卡/);
+  assert.match(html, /岗位要求逐条对照/);
+  assert.match(html, /status-verified/);
+  assert.doesNotMatch(html, /https?:\/\//);
+});
+
+test("schemaVersion 2 keeps version out of stdout and receipt", async (t) => {
+  const folder = await workspace(t);
+  const root = join(folder, "project");
+  await copyV2Project(root);
+  const check = await invoke("check", root, v2Input, cli, ["--quality", "strict"]);
+  assert.doesNotMatch(check.stdout, /schemaVersion/);
+  const written = JSON.parse((await invoke("write", root, v2Input)).stdout);
+  const receiptText = await readFile(written.receiptPath, "utf8");
+  assert.doesNotMatch(receiptText, /schemaVersion/);
+  const receipt = JSON.parse(receiptText);
+  assert.deepEqual(receipt.quality.gates.map(({ id }) => id), ["citations", "structure", "questions", "coverage"]);
+});
+
+test("schemaVersion 2 rejects missing required fields before quality gates", async (t) => {
+  const folder = await workspace(t);
+  const manifest = await draftV2(folder, (report) => { delete report.decision; });
+  await assert.rejects(
+    invoke("check", example, manifest, cli, ["--quality", "strict"]),
+    /schemaVersion 2 input error: decision is required/,
+  );
+  const badVersion = await draftV2(folder, (report) => { report.schemaVersion = "3"; });
+  await assert.rejects(
+    invoke("check", example, badVersion),
+    /Unsupported schemaVersion/,
+  );
+});
+
+test("schemaVersion 2 rejects result bullets without a metrics source", async (t) => {
+  const folder = await workspace(t);
+  const manifest = await draftV2(folder, (report) => {
+    report.matches[0].resumeBullets[1].metricsRefs = [];
+  });
+  await assert.rejects(
+    invoke("check", example, manifest),
+    /metricsRefs is empty/,
+  );
+});
+
+test("schemaVersion 2 refuses a hand-set status that disagrees with evidence level", async (t) => {
+  const folder = await workspace(t);
+  const manifest = await draftV2(folder, (report) => {
+    report.jd.items[0].status = "未证实";
+  });
+  await assert.rejects(
+    invoke("check", example, manifest),
+    /status must not be hand-set/,
+  );
+});
+
+test("a user-provided JD is labelled as such, not a generic baseline", async (t) => {
+  const folder = await workspace(t);
+  const root = join(folder, "project");
+  await copyV2Project(root);
+  const manifest = await draftV2(folder, (report) => {
+    report.jd.source = "user-provided";
+    report.jd.label = "目标公司 JD";
+  });
+  const written = JSON.parse((await invoke("write", root, manifest)).stdout);
+  const md = await readFile(written.path, "utf8");
+  assert.doesNotMatch(md, /本分析基于 AI 依据岗位名称生成的通用岗位画像/);
+  assert.match(md, /\*\*标签\*\*　目标公司 JD/);
+});

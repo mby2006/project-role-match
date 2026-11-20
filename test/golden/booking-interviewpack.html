@@ -1,0 +1,645 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Java 后端工程师 · 面试作战包</title>
+<script>
+try {
+  const theme = localStorage.getItem("project-role-match-theme");
+  if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
+} catch {}
+</script>
+<style>
+*, *::before, *::after { box-sizing: border-box; }
+:root {
+  color-scheme: light;
+  --bg: #f6f6f3;
+  --surface: #ffffff;
+  --surface-2: #f1f2ee;
+  --text: #1d2126;
+  --muted: #626b76;
+  --border: #e1e3df;
+  --border-strong: #cfd3cc;
+  --accent: #0f766e;
+  --accent-soft: #d9efec;
+  --code-bg: #eceee9;
+  --warn: #b45309;
+  --warn-soft: #fdf3e3;
+  --shadow: 0 1px 2px rgba(24, 30, 34, .05), 0 12px 32px rgba(24, 30, 34, .06);
+  --mono: ui-monospace, SFMono-Regular, "Cascadia Code", Consolas, "Liberation Mono", monospace;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #121516;
+  --surface: #191d1f;
+  --surface-2: #202527;
+  --text: #e7e9e7;
+  --muted: #9aa4a2;
+  --border: #2b3234;
+  --border-strong: #3a4244;
+  --accent: #5eead4;
+  --accent-soft: #123a36;
+  --code-bg: #242b2d;
+  --warn: #fbbf24;
+  --warn-soft: #2a2316;
+  --shadow: none;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #121516;
+    --surface: #191d1f;
+    --surface-2: #202527;
+    --text: #e7e9e7;
+    --muted: #9aa4a2;
+    --border: #2b3234;
+    --border-strong: #3a4244;
+    --accent: #5eead4;
+    --accent-soft: #123a36;
+    --code-bg: #242b2d;
+    --warn: #fbbf24;
+    --warn-soft: #2a2316;
+    --shadow: none;
+  }
+}
+html { scroll-behavior: smooth; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-size: 16px;
+  line-height: 1.75;
+  -webkit-font-smoothing: antialiased;
+}
+a { color: var(--accent); }
+code {
+  font-family: var(--mono);
+  font-size: .9em;
+  background: var(--code-bg);
+  padding: .14em .38em;
+  border-radius: 4px;
+}
+.skip {
+  position: absolute;
+  left: 16px;
+  top: 8px;
+  z-index: 30;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  transform: translateY(-200%);
+  transition: transform .15s ease;
+}
+.skip:focus { transform: translateY(0); }
+.layout {
+  display: grid;
+  grid-template-columns: 232px minmax(0, 1fr);
+  gap: 48px;
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 48px 28px 88px;
+}
+.sidebar {
+  position: sticky;
+  top: 32px;
+  align-self: start;
+  max-height: calc(100vh - 64px);
+  overflow: auto;
+}
+.brand {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.brand::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  vertical-align: 1px;
+}
+.sidebar nav {
+  display: grid;
+  gap: 3px;
+  margin-top: 20px;
+}
+.sidebar nav a {
+  display: flex;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  color: var(--muted);
+  text-decoration: none;
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+.sidebar nav a:hover { color: var(--text); background: var(--surface-2); }
+.sidebar nav a span {
+  flex: none;
+  padding-top: 2px;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--accent);
+}
+.sidebar-note {
+  margin: 24px 0 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+main { min-width: 0; }
+.hero {
+  padding: 4px 0 28px;
+  margin-bottom: 24px;
+  border-bottom: 1px solid var(--border);
+}
+.eyebrow {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  letter-spacing: .16em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+h1 {
+  margin: 10px 0 0;
+  font-size: clamp(30px, 4.2vw, 46px);
+  line-height: 1.12;
+  letter-spacing: -.025em;
+}
+.hero-sub {
+  margin: 12px 0 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+.card {
+  padding: 26px 28px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+.overview-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.overview h2 { margin: 0; font-size: 20px; letter-spacing: -.01em; }
+.stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.stats strong {
+  margin-right: 3px;
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 600;
+}
+.facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 16px 24px;
+  margin: 20px 0 0;
+}
+.facts > div {
+  padding-left: 12px;
+  border-left: 2px solid var(--accent-soft);
+}
+.facts dt {
+  font-size: 11px;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.facts dd { margin: 4px 0 0; font-size: 14px; }
+.facts dd p { margin: 0; }
+.summary { display: grid; gap: 10px; margin-top: 20px; }
+.summary-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--text);
+  text-decoration: none;
+  transition: border-color .15s ease;
+}
+.summary-item:hover { border-color: var(--accent); }
+.summary-item strong { color: var(--accent); font-size: 13.5px; }
+.summary-item span { color: var(--muted); font-size: 13.5px; }
+.empty { margin: 0; color: var(--muted); }
+.details-heading {
+  margin: 36px 0 4px;
+  font-size: 12px;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.match {
+  margin-top: 20px;
+  scroll-margin-top: 24px;
+}
+.match-head { display: flex; align-items: flex-start; gap: 16px; }
+.match-index {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  font-family: var(--mono);
+  font-size: 13px;
+  color: var(--muted);
+}
+.badge {
+  display: inline-block;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: .03em;
+}
+.match h2 {
+  margin: 8px 0 0;
+  font-size: 22px;
+  line-height: 1.3;
+  letter-spacing: -.01em;
+}
+.requirement {
+  margin: 16px 0 0;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  font-size: 14px;
+}
+.requirement .label {
+  display: inline-block;
+  margin-right: 10px;
+  color: var(--muted);
+  font-size: 11px;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+.block {
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 1px dashed var(--border);
+}
+.block h3 {
+  margin: 0 0 10px;
+  font-size: 11.5px;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  color: var(--muted);
+  font-weight: 600;
+}
+.block p { margin: 0 0 10px; }
+.block p:last-child { margin-bottom: 0; }
+.block ul, .block ol { margin: 0 0 10px; padding-left: 1.4em; }
+.block li { margin: 4px 0; }
+.evidence { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.evidence li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 10px;
+  font-size: 14px;
+}
+.evidence a { color: var(--accent); text-decoration: none; font-weight: 500; }
+.evidence a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.evidence .lines { color: var(--muted); font-size: 12.5px; }
+.qa {
+  margin-top: 10px;
+  padding: 0 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+.qa summary {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 13px 0;
+  list-style: none;
+  cursor: pointer;
+  font-size: 14.5px;
+  font-weight: 500;
+}
+.qa summary::-webkit-details-marker { display: none; }
+.qa summary::after {
+  content: "+";
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 18px;
+  line-height: 1;
+}
+.qa[open] summary::after { content: "−"; }
+.qa summary .q-index {
+  flex: none;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--accent);
+}
+.qa summary .q-text { min-width: 0; }
+.qa[open] { padding-bottom: 16px; }
+.qa-answer {
+  margin-top: 2px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  font-size: 14px;
+}
+.qa-answer p:first-child { margin-top: 0; }
+.gaps {
+  margin-top: 24px;
+  padding: 22px 24px;
+  border: 0;
+  border-left: 4px solid var(--warn);
+  border-radius: 4px 12px 12px 4px;
+  background: var(--warn-soft);
+  box-shadow: none;
+}
+.gaps h2 { margin: 0 0 10px; font-size: 18px; }
+.gaps ul { margin: 0; padding-left: 1.3em; }
+.gaps li { margin: 6px 0; }
+.gaps p { margin: 0; }
+.footer {
+  margin-top: 36px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 12px;
+}
+.theme-toggle {
+  position: fixed;
+  top: 20px;
+  right: 20px;
+  z-index: 20;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+  box-shadow: var(--shadow);
+}
+.theme-toggle:hover { border-color: var(--border-strong); }
+.theme-toggle .dot {
+  width: 11px;
+  height: 11px;
+  border: 1px solid var(--text);
+  border-radius: 50%;
+  background: linear-gradient(90deg, var(--text) 50%, transparent 50%);
+}
+.theme-toggle:focus-visible, .sidebar nav a:focus-visible, .summary-item:focus-visible, .qa summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+@media (max-width: 900px) {
+  .layout { grid-template-columns: 1fr; gap: 24px; padding: 28px 18px 64px; }
+  .sidebar { position: static; max-height: none; }
+  .sidebar nav { display: flex; flex-wrap: wrap; gap: 8px; }
+  .sidebar nav a {
+    padding: 6px 10px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+  }
+  .sidebar-note { display: none; }
+  .hero { padding-right: 92px; }
+}
+@media (max-width: 560px) {
+  .card { padding: 20px; border-radius: 12px; }
+  .match-head { gap: 12px; }
+  .match-index { width: 36px; height: 36px; font-size: 12px; }
+  .match h2 { font-size: 19px; }
+  .theme-toggle { top: 12px; right: 12px; padding: 7px 10px; }
+}
+@media print {
+  .sidebar, .theme-toggle, .skip { display: none; }
+  .layout { display: block; max-width: none; padding: 0; }
+  body { background: #fff; color: #000; }
+  .card { border-color: #ccc; box-shadow: none; break-inside: avoid; }
+  .match { break-inside: auto; }
+  .gaps { background: #f7f7f7; }
+  a { color: #000; }
+  details:not([open]) > *:not(summary) { display: block; }
+  details > summary::after { content: ""; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+}
+
+
+.decision-card {
+  border-left: 4px solid var(--accent);
+  background: linear-gradient(180deg, var(--accent-soft), var(--surface) 90px);
+}
+.decision-grid { display: grid; gap: 16px; margin-top: 18px; }
+.decision-grid > div { padding-left: 12px; border-left: 2px solid var(--border-strong); }
+.decision-grid dt {
+  margin: 0;
+  font-size: 11px;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.decision-grid dd { margin: 4px 0 0; font-size: 14.5px; }
+.highlight-list { margin: 4px 0 0; padding-left: 1.2em; }
+.highlight-list li { margin: 3px 0; }
+.baseline-notice {
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--warn-soft);
+  border: 1px solid var(--warn);
+  color: var(--warn);
+  font-size: 13.5px;
+}
+.jd-table-wrap { overflow-x: auto; margin-top: 16px; }
+.jd-table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+.jd-table th, .jd-table td {
+  padding: 9px 10px;
+  border: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+.jd-table th { background: var(--surface-2); font-weight: 600; white-space: nowrap; }
+.jd-table code { white-space: nowrap; }
+.status {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.status-verified { background: var(--accent-soft); color: var(--accent); }
+.status-partial { background: var(--warn-soft); color: var(--warn); }
+.status-unverified, .status-not-implemented { background: var(--code-bg); color: var(--muted); }
+.deliverable { margin-top: 22px; }
+.deliverable h3 { margin: 0 0 10px; font-size: 17px; }
+.mini-label {
+  display: inline-block;
+  margin: 14px 0 4px;
+  font-size: 11px;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.bullet-list { margin: 0; padding-left: 1.2em; }
+.bullet-list li { margin: 8px 0; }
+.bullet-meta { color: var(--muted); font-size: 12px; }
+.script-tabs { display: grid; gap: 10px; margin-top: 6px; }
+.script-block summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 14px;
+  padding: 8px 0;
+  list-style: none;
+}
+.script-block summary::-webkit-details-marker { display: none; }
+.script-block summary::before { content: "▸ "; color: var(--accent); }
+.script-block[open] summary::before { content: "▾ "; }
+.followup { margin: 6px 0; padding: 10px 14px; border-radius: 8px; background: var(--surface-2); font-size: 13.5px; }
+.followup .parent { color: var(--muted); font-size: 12px; }
+.followup .unknown { margin-top: 6px; color: var(--warn); }
+</style>
+</head>
+<body>
+<a class="skip" href="#main">跳到正文</a>
+<div class="layout">
+<aside class="sidebar">
+<p class="brand">project-role-match</p>
+<nav aria-label="报告目录">
+<a href="#decision"><span>00</span>30 秒决策卡</a>
+<a href="#jd-matrix"><span>01</span>岗位要求对照</a>
+<a href="#jd-JD-01"><span>JD</span>具备接口设计与请求处理能力</a>
+<a href="#jd-JD-02"><span>JD</span>掌握数据库约束与数据一致性</a>
+<a href="#jd-JD-03"><span>JD</span>具备高并发写入与压测经验</a>
+<a href="#deliverables"><span>02</span>求职交付物</a>
+<a href="#gaps"><span>--</span>待核实事项</a>
+</nav>
+<p class="sidebar-note">1 个亮点<br>3 条岗位要求</p>
+</aside>
+<main id="main">
+<header class="hero">
+<p class="eyebrow">证据化面试作战包</p>
+<h1>Java 后端工程师</h1>
+<p class="hero-sub">决策卡 · 岗位逐条对照 · 可直接使用的简历与讲稿</p>
+</header>
+<section class="card decision-card" id="decision">
+<div class="overview-head"><h2>30 秒决策卡</h2></div>
+<p class="baseline-notice">⚠ Java 后端通用岗位画像（AI 生成，非用户提供的 JD，待核对）。本分析基于 AI 依据岗位名称生成的通用岗位画像，并非用户提供的真实 JD，建议补充 JD 后复核。</p>
+<dl class="decision-grid">
+<div><dt>匹配结论</dt><dd><p>与 Java 后端通用岗位画像的部分要求匹配：接口设计与数据库一致性有源码证据；高并发写入缺少证据，需补充。</p></dd></div>
+<div><dt>主打亮点</dt><dd><ul class="highlight-list"><li><strong>防止重复预约</strong> — 用数据库组合唯一约束把重复预约判断收敛到存储层，保证同一用户同一时段只有一条记录。</li></ul></dd></div>
+<div><dt>一句话介绍</dt><dd><p>这个项目用数据库组合唯一约束加冲突更新分支，把重复预约的判断收敛到存储层，保证同一用户同一时段只有一条记录。</p></dd></div>
+<div><dt>适合岗位</dt><dd><p>初级 Java 后端、后端开发实习/校招岗位，偏 CRUD 与数据一致性方向。</p></dd></div>
+<div><dt>不要讲的点</dt><dd><ul class="highlight-list"><li>尚未上线的支付模块</li><li>样例只有路由注册函数与数据库定义，应用启动接入和并发运行结果有待验证。</li><li>高并发写入缺少压测记录，通用画像中的这项要求未证实。</li></ul></dd></div>
+</dl>
+</section>
+<section class="card" id="jd-matrix" style="margin-top:24px">
+<div class="overview-head"><h2>岗位要求逐条对照</h2><div class="stats"><span><strong>3</strong>条要求</span></div></div>
+<p class="hero-sub">Java 后端通用岗位画像（AI 生成，非用户提供的 JD，待核对）</p>
+<div class="jd-table-wrap"><table class="jd-table">
+<thead><tr><th>编号</th><th>要求</th><th>优先级</th><th>匹配度</th><th>证据引用</th></tr></thead>
+<tbody><tr><td><code>JD-01</code></td><td>具备接口设计与请求处理能力</td><td>必备</td><td><span class="status status-verified">已证实</span></td><td><code>bookings.mjs:2</code></td></tr>
+<tr><td><code>JD-02</code></td><td>掌握数据库约束与数据一致性</td><td>必备</td><td><span class="status status-verified">已证实</span></td><td><code>schema.sql:5</code>、<code>bookings.mjs:6</code></td></tr>
+<tr><td><code>JD-03</code></td><td>具备高并发写入与压测经验</td><td>加分</td><td><span class="status status-unverified">未证实</span></td><td>—</td></tr></tbody>
+</table></div>
+</section>
+<h2 class="details-heading">岗位要求下钻（证据分析）</h2>
+<article class="card match" id="jd-JD-01">
+<div class="match-head"><span class="match-index">JD-01</span><div><span class="badge status-verified">已证实</span><h2>具备接口设计与请求处理能力</h2></div></div>
+<p class="requirement"><span class="label">优先级</span>必备　<span class="label">说明</span>样例用路由注册函数暴露了一个预约接口。</p>
+<div class="block"><h3>证据来源：防止重复预约</h3><ul class="evidence"><li><a href="../bookings.mjs"><code>bookings.mjs</code></a><span class="lines">第 2 行</span></li>
+<li><a href="../bookings.mjs"><code>bookings.mjs</code></a><span class="lines">第 6–7 行</span></li>
+<li><a href="../schema.sql"><code>schema.sql</code></a><span class="lines">第 5 行</span></li></ul></div>
+<div class="block"><h3>项目做法</h3><p>样例在路由注册函数中定义预约接口。写入时以用户和时段为组合键，冲突时走更新分支并返回预约 ID。</p></div><div class="block"><h3>执行流程</h3><p>注册函数定义 POST /bookings。处理器从请求体取出用户和时段 ID，提交给数据库。写入成功返回新 ID；命中组合唯一约束时更新冲突行并返回已有 ID，最后把数据库返回值作为 JSON 发出。</p></div>
+<div class="block"><h3>设计取舍</h3><p>把重复判断放在数据库，使不同请求处理器共享同一条约束。DO UPDATE 可以用 RETURNING 取已有 ID，但冲突时走更新路径，需要考虑写放大与触发器副作用。</p></div>
+<div class="block"><h3>适用边界</h3><p>约束只覆盖同一用户和同一时段，无法证明一个时段只能被一人预约。样例也没有并发压测结果或数据库异常到 HTTP 状态码的映射。</p></div>
+</article>
+<article class="card match" id="jd-JD-02">
+<div class="match-head"><span class="match-index">JD-02</span><div><span class="badge status-verified">已证实</span><h2>掌握数据库约束与数据一致性</h2></div></div>
+<p class="requirement"><span class="label">优先级</span>必备　<span class="label">说明</span>组合唯一约束加冲突更新分支。</p>
+<div class="block"><h3>证据来源：防止重复预约</h3><ul class="evidence"><li><a href="../bookings.mjs"><code>bookings.mjs</code></a><span class="lines">第 2 行</span></li>
+<li><a href="../bookings.mjs"><code>bookings.mjs</code></a><span class="lines">第 6–7 行</span></li>
+<li><a href="../schema.sql"><code>schema.sql</code></a><span class="lines">第 5 行</span></li></ul></div>
+<div class="block"><h3>项目做法</h3><p>样例在路由注册函数中定义预约接口。写入时以用户和时段为组合键，冲突时走更新分支并返回预约 ID。</p></div><div class="block"><h3>执行流程</h3><p>注册函数定义 POST /bookings。处理器从请求体取出用户和时段 ID，提交给数据库。写入成功返回新 ID；命中组合唯一约束时更新冲突行并返回已有 ID，最后把数据库返回值作为 JSON 发出。</p></div>
+<div class="block"><h3>设计取舍</h3><p>把重复判断放在数据库，使不同请求处理器共享同一条约束。DO UPDATE 可以用 RETURNING 取已有 ID，但冲突时走更新路径，需要考虑写放大与触发器副作用。</p></div>
+<div class="block"><h3>适用边界</h3><p>约束只覆盖同一用户和同一时段，无法证明一个时段只能被一人预约。样例也没有并发压测结果或数据库异常到 HTTP 状态码的映射。</p></div>
+</article>
+<article class="card match" id="jd-JD-03">
+<div class="match-head"><span class="match-index">JD-03</span><div><span class="badge status-unverified">未证实</span><h2>具备高并发写入与压测经验</h2></div></div>
+<p class="requirement"><span class="label">优先级</span>加分　<span class="label">说明</span>样例未包含并发压测记录或基准数据。</p>
+<div class="block"><h3>证据来源</h3><p class="empty">无命中证据，见待核实事项。</p></div>
+</article>
+<h2 class="details-heading" id="deliverables">求职交付物</h2>
+<article class="card deliverable" id="deliverable-1">
+<h3>1. 防止重复预约</h3>
+<span class="mini-label">简历 bullet</span><ul class="bullet-list"><li><p>通过数据库组合唯一约束与冲突更新分支处理重复预约，将幂等判断收敛到存储层。</p><br><span class="bullet-meta">源码可证 · 行为型</span></li><li><p>编写预约表唯一约束迁移脚本，将重复预约从 3 次/日降到 0。</p><br><span class="bullet-meta">量化结果：重复预约从 3 次/日降到 0</span><br><span class="bullet-meta">用户确认 · 成果型</span></li></ul>
+<span class="mini-label">分时长讲稿</span><div class="script-tabs">
+<details class="script-block"><summary>1 分钟</summary><div><p>这个项目里我负责预约写入这块。核心是用数据库组合唯一约束处理重复预约：接口收到用户和时段后直接写入，命中唯一约束就更新已有记录并返回它的 ID。这样不用先查再插，并发下也不会产生两条重复记录。</p></div></details>
+<details class="script-block"><summary>3 分钟</summary><div><p>预约模块对外暴露一个 POST 接口。请求进来后从请求体取出用户 ID 和时段 ID，直接用一条带 ON CONFLICT 的 INSERT 写入数据库。唯一约束是用户和时段的组合，所以同一用户重复预约同一时段会命中冲突，走 DO UPDATE 分支并用 RETURNING 拿回已有记录的 ID。这里用 DO UPDATE 而不是 DO NOTHING，是因为需要在一条语句里返回 ID。取舍是冲突时也会走一次更新路径，要考虑写放大。边界是它只保证同一用户同一时段不重复，不保证一个时段只能被一个人预约，这块样例里也没有并发压测数据。</p></div></details>
+<details class="script-block"><summary>5 分钟</summary><div><p>从业务问题讲起：用户可能因为网络重试对同一时段提交多次预约，需要在存储层兜底。项目里路由注册函数暴露 POST /bookings，处理器从请求体拿到 userId 和 slotId，用参数化 SQL 写入。建表时定义了 UNIQUE (user_id, slot_id)，写入语句用 ON CONFLICT DO UPDATE SET 配合 RETURNING id，保证冲突时仍能返回记录 ID。设计上把幂等判断放在数据库，好处是多个请求处理器共享同一条约束，不需要各自实现分布式锁。为什么不用先查再插：查询和写入之间存在竞态，两个请求可能都查不到再都写入；唯一约束是数据库层面最后一道保证。为什么用 DO UPDATE 而不是 DO NOTHING：DO NOTHING 跳过冲突行，RETURNING 拿不到该行 ID。取舍与边界：冲突更新仍有写放大和触发器副作用的风险；约束只覆盖用户与时段组合，一个时段多人预约不在保证范围内；样例没有并发压测和异常到状态码的映射，这些属于待核实。验证方法是并发提交相同用户和时段，断言最终只有一行且返回 ID 一致。</p></div></details>
+</div>
+<span class="mini-label">追问树</span><div class="followup"><div class="parent">承接：为什么不先查有没有预约，再决定要不要插入？</div><div>追问：如果唯一约束改成数据库之外的分布式锁，会有什么不同？</div><div>答：<p>分布式锁把幂等判断移到应用层之外，需要额外的锁服务与失效处理；唯一约束依赖数据库事务，实现更简单但与存储耦合。本项目源码里用的是唯一约束。（通用原理：锁与约束是两类幂等手段。）</p></div><div class="unknown">不会时：这块我没有实际做过分布式锁，能讲清楚的是本项目为什么选唯一约束，边界是它只覆盖组合键。</div></div><div class="followup"><div class="parent">承接：如何验证重复请求的行为？</div><div>追问：压测时怎么判断有没有产生重复记录？</div><div>答：<p>并发提交相同用户与时段后，直接查表断言行数与返回 ID 是否唯一。样例没有压测脚本，这部分按通用验证思路回答。</p></div><div class="unknown">不会时：样例没有压测记录，我会说明这是待核实项，并讲清理论上应如何验证。</div></div>
+<span class="mini-label">证据</span><ul class="evidence"><li><a href="../bookings.mjs"><code>bookings.mjs</code></a><span class="lines">第 2 行</span></li>
+<li><a href="../bookings.mjs"><code>bookings.mjs</code></a><span class="lines">第 6–7 行</span></li>
+<li><a href="../schema.sql"><code>schema.sql</code></a><span class="lines">第 5 行</span></li></ul>
+</article>
+<section class="gaps" id="gaps"><h2>待核实事项</h2><ul><li><p>样例只有路由注册函数与数据库定义，应用启动接入和并发运行结果有待验证。</p></li><li><p>高并发写入缺少压测记录，通用画像中的这项要求未证实。</p></li><li>岗位要求 <code>JD-03</code>（具备高并发写入与压测经验）：未证实，面试时如实说明边界，不宣称已实现。</li></ul></section>
+<footer class="footer">由 project-role-match 生成 · 源码链接相对于本报告所在目录</footer>
+</main>
+</div>
+<button class="theme-toggle" id="theme-toggle" type="button" aria-label="切换主题"><span class="dot" aria-hidden="true"></span><span id="theme-label">深色</span></button>
+<script>
+(() => {
+  const root = document.documentElement;
+  const button = document.getElementById("theme-toggle");
+  const label = document.getElementById("theme-label");
+  const current = () => root.dataset.theme || (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+  const sync = () => {
+    const dark = current() === "dark";
+    label.textContent = dark ? "浅色" : "深色";
+    button.setAttribute("aria-label", dark ? "切换到浅色主题" : "切换到深色主题");
+  };
+  button.addEventListener("click", () => {
+    const next = current() === "dark" ? "light" : "dark";
+    root.dataset.theme = next;
+    try { localStorage.setItem("project-role-match-theme", next); } catch {}
+    sync();
+  });
+  sync();
+})();
+</script>
+</body>
+</html>

@@ -15,6 +15,7 @@ export const goldenExamples = [
   { name: "booking", project: "booking", input: "booking-report.json" },
   { name: "search", project: "search", input: "search-report.json" },
   { name: "rag", project: "rag", input: "rag-report.json" },
+  { name: "booking-interviewpack", project: "booking", input: "booking-interviewpack-report.json" },
 ];
 
 export async function renderExampleWorkspace(example) {

@@ -1,6 +1,15 @@
 # 报告输入格式
 
-传入一个 UTF-8 JSON 对象。`--input` 接受文件路径，`--input -` 从标准输入读取。示例结构如下。
+传入一个 UTF-8 JSON 对象。`--input` 接受文件路径，`--input -` 从标准输入读取。
+
+输入用顶层 `schemaVersion` 区分两代格式：
+
+- `"1"`（缺省，不写该字段即视为 1）：旧版源码匹配报告，输出「岗位匹配总览 → 知识点详解 → 待核实」。只为兼容历史输入保留，标注 deprecated。
+- `"2"`：证据化面试作战包，输出「决策卡 → 岗位要求逐条对照 → 求职交付物 → 待核实」。**新报告一律使用 2**。
+
+## schemaVersion 1（旧版，deprecated）
+
+示例结构如下。
 
 ```json
 {
@@ -48,12 +57,75 @@
 }
 ```
 
-- `revision` 可省略，其他顶层字段必填。`scope` 写明实际检查的项目和模块。有 Git 时，在 `revision` 记录提交号及相关未提交改动。
-- `matches` 按岗位相关性排序，每条至少有一个证据。`matches` 为空时，`gaps` 至少解释一个缺口。
-- 新报告为每条匹配填写 `category`（技术领域）、`analysis`（包含 `flow`、`tradeoffs`、`limits` 三个字符串）和 `questions`（由 `question`、`answer` 对象组成的数组）。追问用单行问题，答案可用分段或项目列表。旧输入可以省略这三个字段，但 strict 质量门禁会拒绝，standard 模式只给警告。
-- `coverage` 可省略，用于声明本次分析应覆盖的技术领域。声明后，strict 要求每个领域都出现在某个匹配的 `category` 中，或写入 `gaps` 并包含该领域名称。岗位本身涉及领域较少时，用它显式收窄覆盖范围。
-- `path` 使用项目根目录相对路径及 `/` 分隔。`startLine` 从 1 开始。`excerpt` 为连续的完整源码行，保留缩进。可以用 JSON 的 `\n` 表示多行。CLI 统一换行格式后逐行比较。
-- 报告使用证据生成文件链接和行号，源码摘录只用于核对。`finding` 和 `interview` 保持在证据能支持的范围。
+- `revision` 可省略，其他顶层字段必填。`scope` 写明实际检查的项目和模块。有 Git 时在 `revision` 记录提交号及相关未提交改动。
+- `matches` 按岗位相关性排序，每条至少有一个证据。`matches` 为空时 `gaps` 至少解释一个缺口。
+- 每条匹配填写 `category`（技术领域）、`analysis`（`flow`、`tradeoffs`、`limits` 三个字符串）和 `questions`（`question`、`answer` 对象数组）。旧输入可省略这三个字段，但 strict 门禁会拒绝。
+- `coverage` 可省略，声明本次应覆盖的技术领域。声明后 strict 要求每个领域出现在某条匹配的 `category`，或写入 `gaps` 并包含该领域名称。
+- `path` 用项目根目录相对路径、`/` 分隔；`startLine` 从 1 开始；`excerpt` 为连续完整源码行，保留缩进，可用 `\n` 表示多行。CLI 统一换行后逐行比较。
+- `finding` 和 `interview` 保持在证据能支持的范围。
+
+## schemaVersion 2（推荐，证据化作战包）
+
+在顶层写 `"schemaVersion": "2"`，并**补全下列必填字段**。校验在进入质量门禁之前完成：字段缺失、引用对不上、匹配度与证据层级矛盾、量化数字无来源，都会直接报错、非零退出、不写文件。
+
+### 顶层新增字段
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `schemaVersion` | `"2"` | 是 | 显式声明，不靠字段推断 |
+| `jd` | 对象 | 是 | 岗位要求清单，见下 |
+| `candidate` | 对象 | 是 | 求职者上下文，三项必填但值可为空数组 |
+| `decision` | 对象 | 是 | 决策卡数据源，见下 |
+
+**`jd`**（岗位基准）：
+
+- `source`：`"user-provided"`（用户给了 JD 原文）或 `"role-baseline"`（只有岗位名称，AI 生成的通用岗位画像）。**`role-baseline` 时 `label` 必须写明这是 AI 生成的通用基准、非用户提供的 JD。**
+- `label`：字符串，展示在报告上的来源标签，如「目标公司 JD」或「Java 后端通用岗位画像（AI 生成，待用户核对）」。
+- `items`：数组，至少 1 条，每条：
+  - `id`：唯一标识，如 `JD-01`。
+  - `text`：要求原文，单行。
+  - `priority`：`"must"`（必备）或 `"plus"`（加分）。
+  - `level`：`"verified"`｜`"partial"`｜`"unverified"`｜`"not-implemented"` —— 证据覆盖层级，由模型依据源码判定。**模型不填 `status`；脚本按下方映射表回填 `status`。** 若输入自带 `status` 且与映射结果不一致，报错。
+  - `evidenceRefs`：字符串数组，指向 `matches[].evidence[].id`，可为空。
+  - `note`：可选说明。
+
+映射表（固定常量，脚本执行）：`verified→已证实`、`partial→部分证实`、`unverified→未证实`、`not-implemented→明确未实现`。`unverified` 与 `not-implemented` 的条目会被脚本并入 `gaps`。
+
+**`candidate`**（三项字段必须存在，值可为空数组；空值触发降级）：
+
+- `level`：`"campus"`｜`"experienced"`｜`"unknown"`。
+- `contribution`：数组，用户口述经转录并确认的个人贡献。每项 `{ "id": "contrib-1", "text": "我编写了唯一约束迁移脚本", "quote": "原话", "source": "chat"|"uploaded-doc" }`。`source` 为 `chat` 时须带 `quote`。
+- `metrics`：数组，量化事实。每项 `{ "id": "metric-1", "label": "QPS", "value": "1200", "source": "自报"|"<可定位记录>", "measurement": "场景/口径/基准" }`。`source` 与 `measurement` 必填。
+- `avoid`：数组，不想讲的内容。每项 `{ "id": "avoid-1", "text": "未上线的支付模块" }`。`avoid` 只作裁剪约束，不作事实来源。
+- `rounds`：可选字符串数组，面试轮次，用于分组追问，如 `["一面·技术", "二面·项目深挖"]`。
+
+**`decision`**（决策卡）：
+
+- `conclusion`：匹配结论字符串。
+- `highlights`：1–3 个主打亮点，每个必须是某个 `matches[].title`。不足 3 个写实际数量，禁止虚构。
+- `pitch`：一句话介绍。
+- `suitableRoles`：适合投什么岗。
+
+### matches[] 在 v1 基础上新增
+
+- `evidence[]` 每项新增 `id`（稳定引用标识，格式 `path:startLine`，由脚本确定性生成，模型无需填写）。
+- `pitch`：一句话介绍（用于决策卡下钻）。
+- `scripts`：`{ "1min": "...", "3min": "...", "5min": "..." }` 三个键必填，分时长讲稿。
+- `resumeBullets`：数组，每项：
+  - `text`：bullet 正文。
+  - `layer`：`"source"`（源码可证）或 `"user-confirmed"`（用户确认）。
+  - `evidenceRefs`：字符串数组，指向 `evidence[].id` 或 `contribution[].id` / `metrics[].id`。
+  - `kind`：`"result"`（成果型）或 `"behavior"`（行为型）。`kind=result` 时 `result` 必填。
+  - `result`：可选，量化结果文本；出现量化数字时必须在此，并配 `metricsRefs` 指向 `candidate.metrics[]` 条目 id。
+  - `metricsRefs`：可选字符串数组。
+  - 硬约束：`layer=source` 的 `text` 不得含「我/本人/团队」主语、不得含量化结果；`layer=user-confirmed` 的量化数字必须回指 `metricsRefs` 且条目存在；`kind=result` 但无 `metricsRefs` 时报「数据由用户自报，面试前请准备口径说明」提示。
+- `followups`：数组（追问树），每项 `{ "parentIndex": 0, "question": "...", "answer": "...", "whenUnknown": "不会时怎么答" }`，`parentIndex` 落在 `questions` 下标范围内。
+
+`matches` 的公共字段（`title`/`category`/`requirement`/`finding`/`analysis`/`interview`/`questions`/`evidence`）要求与 v1 相同。`gaps` 必填（`matches` 为空时至少 1 条）。
+
+### 通用岗位画像（无 JD 时）
+
+只有岗位名称时，`jd.source` 填 `"role-baseline"`，`jd.label` 必须标明 AI 生成、非用户 JD。报告会在决策卡和待核实事项里提示补充真实 JD 复核。不得把通用画像条目写成用户公司的实际要求。
 
 ## 质量门禁
 
@@ -61,13 +133,13 @@
 
 - 知识点缺少 `category`，或缺少 `analysis` 中的 `flow`、`tradeoffs`、`limits`
 - 每个知识点少于 3 道面试追问（超过 5 道只提示，不阻止）
-- 分类覆盖不足：未声明 `coverage` 时，至少覆盖 `min(3, 知识点数)` 个不同领域；声明 `coverage` 后，每个领域都必须有对应知识点，或写入 `gaps` 并包含领域名称
+- 分类覆盖不足：未声明 `coverage` 时至少覆盖 `min(3, 知识点数)` 个领域；声明后每个领域必须有对应知识点或写入 `gaps`
 
-标题重复在两种模式下都会被拒绝。引用校验失败或 strict 门禁失败时返回非零退出码，不写入文件。
+标题重复在两种模式下都会拒绝。schemaVersion 2 的字段级校验在门禁之前独立进行，不进 `quality`、不进回执。引用校验或门禁失败时返回非零退出码，不写文件。
 
 ## 输出
 
-`check` 校验输入与源码，`write` 校验通过后保存同名的 Markdown、独立 HTML 和门禁回执。成功时标准输出为 JSON，含 `ok`、`matches`、`citations` 和 `quality`；写入时另外含 `path`（Markdown）、`htmlPath` 和 `receiptPath`。`quality` 包含 `profile`、`ok`、`gates`、`errors` 和 `warnings`。失败时返回非零退出码并输出原因。
+`check` 校验输入与源码，`write` 校验通过后保存同名 Markdown、独立 HTML 和门禁回执。成功时标准输出为 JSON，含 `ok`、`matches`、`citations`、`quality`；写入时另含 `path`（Markdown）、`htmlPath`、`receiptPath`。`quality` 含 `profile`、`ok`、`gates`、`errors`、`warnings`。失败时返回非零退出码并输出原因。`schemaVersion` 不出现在 stdout 与回执中。
 
 ### 回执
 
@@ -79,7 +151,7 @@
 - `quality`：`profile`、`ok`、`gates`、`errors`、`warnings`；`gates` 依次为 `citations`、`structure`、`questions`、`coverage`，每项含 `status`（`pass`/`warn`/`fail`）、自己的计数和 `issues`
 - `artifacts`：Markdown 和 HTML 的 `path`（项目根目录相对路径）、`sha256`、`bytes`
 
-回执只在 `write` 成功时写入；`check` 不写文件，但返回同样的 `quality` 对象。
+回执只在 `write` 成功时写入；`check` 不写文件但返回同样的 `quality` 对象。
 
 ### 校验回执
 

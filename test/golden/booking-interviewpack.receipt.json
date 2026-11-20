@@ -1,0 +1,80 @@
+{
+  "schema": "project-role-match.receipt/1",
+  "tool": {
+    "name": "project-role-match",
+    "version": "<version>"
+  },
+  "generatedAt": "<generatedAt>",
+  "ok": true,
+  "role": "Java 后端工程师",
+  "basis": "仅提供岗位名称，按 Java 后端常见职责生成通用岗位画像作为核对基准，并逐条对照预约样例的源码。",
+  "scope": "预约样例的路由注册函数、写入 SQL 与建表定义。",
+  "revision": "本次检查的是工作区文件。",
+  "declaredCoverage": [
+    "数据库与数据一致性"
+  ],
+  "summary": {
+    "matches": 1,
+    "citations": 3,
+    "questions": 3,
+    "categories": [
+      "数据库与数据一致性"
+    ],
+    "gaps": 2
+  },
+  "quality": {
+    "profile": "strict",
+    "ok": true,
+    "gates": [
+      {
+        "id": "citations",
+        "status": "pass",
+        "checked": 3,
+        "total": 3,
+        "issues": []
+      },
+      {
+        "id": "structure",
+        "status": "pass",
+        "checked": 1,
+        "total": 1,
+        "issues": []
+      },
+      {
+        "id": "questions",
+        "status": "pass",
+        "checked": 1,
+        "total": 1,
+        "minimumPerMatch": 3,
+        "totalQuestions": 3,
+        "issues": []
+      },
+      {
+        "id": "coverage",
+        "status": "pass",
+        "mode": "declared",
+        "expected": [
+          "数据库与数据一致性"
+        ],
+        "covered": [
+          "数据库与数据一致性"
+        ],
+        "issues": []
+      }
+    ],
+    "errors": [],
+    "warnings": []
+  },
+  "artifacts": {
+    "markdown": {
+      "path": ".project-role-match/<date>-Java-后端工程师.md",
+      "sha256": "9fba468e7ff82ec98b609159b0703310756fe656a7efe8433d69d371ce871073",
+      "bytes": 8657
+    },
+    "html": {
+      "path": ".project-role-match/<date>-Java-后端工程师.html",
+      "sha256": "da9f254c221d7a7901757ce7e31115465ba722160213833300427a1f289a10ac",
+      "bytes": 27245
+    }
+  }
+}
