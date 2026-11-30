@@ -55,7 +55,7 @@ node project-role-match/bin/project-role-match.mjs verify \
 3. 逐条核对引用：文件存在、路径不越界、行号从 1 开始、摘录逐行完全匹配；换行统一为 LF
 4. 运行质量门禁（`report-quality.mjs`，四道 gate）
 5. 渲染 Markdown 和独立 HTML：`=1` 用冻结的 `renderMarkdown`/`renderReportHtml`，`=2` 用 `renderMarkdownV2`/`renderReportHtmlV2`（v2 专用样式 `stylesV2` 与 v1 的 `styles` 分离，避免改动 v1 字节）
-6. `write` 时并发生成三个文件：`.md`、`.html`、`.receipt.json`；三份文件共享同一序号，写入失败会清理
+6. `write` 时用 `open(path, "wx")` 排他创建同一序号的 `.md`、`.html`、`.receipt.json`；遇到重名时清理本轮已创建的文件并尝试下一组序号。占用三个文件名后，依次写入 Markdown、HTML 和回执。捕获到写入错误时，会关闭文件句柄并尝试清理本轮创建的文件。以 `write` 成功返回作为完成标志，回执文件在写入内容前就已创建。
 7. `verify` 时读取回执，校验 schema、质量状态、产物路径边界、文件存在性、SHA-256 和字节数
 
 关键设计：
