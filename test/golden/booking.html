@@ -97,11 +97,12 @@ code {
 .skip:focus { transform: translateY(0); }
 .layout {
   display: grid;
-  grid-template-columns: 232px minmax(0, 1fr);
-  gap: 48px;
-  max-width: 1180px;
+  grid-template-columns: 244px minmax(0, 1fr);
+  gap: clamp(32px, 4vw, 64px);
+  width: 100%;
+  max-width: 1520px;
   margin: 0 auto;
-  padding: 48px 28px 88px;
+  padding: 48px clamp(24px, 3vw, 56px) 88px;
 }
 .sidebar {
   position: sticky;

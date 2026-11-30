@@ -155,11 +155,12 @@ code {
 .skip:focus { transform: translateY(0); }
 .layout {
   display: grid;
-  grid-template-columns: 232px minmax(0, 1fr);
-  gap: 48px;
-  max-width: 1180px;
+  grid-template-columns: 244px minmax(0, 1fr);
+  gap: clamp(32px, 4vw, 64px);
+  width: 100%;
+  max-width: 1520px;
   margin: 0 auto;
-  padding: 48px 28px 88px;
+  padding: 48px clamp(24px, 3vw, 56px) 88px;
 }
 .sidebar {
   position: sticky;
@@ -707,16 +708,53 @@ const stylesV2 = `
   color: var(--warn);
   font-size: 13.5px;
 }
-.jd-table-wrap { overflow-x: auto; margin-top: 16px; }
-.jd-table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
-.jd-table th, .jd-table td {
-  padding: 9px 10px;
+.jd-table-wrap {
+  margin-top: 18px;
   border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  overflow: auto;
+}
+.jd-table {
+  width: 100%;
+  min-width: 700px;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 13.5px;
+}
+.jd-table .c-id { width: 84px; }
+.jd-table .c-pri { width: 78px; }
+.jd-table .c-status { width: 106px; }
+.jd-table .c-ref { width: 202px; }
+.jd-table th {
+  padding: 11px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  text-align: left;
+  white-space: nowrap;
+}
+.jd-table td {
+  padding: 15px 16px;
+  border-bottom: 1px solid var(--border);
   text-align: left;
   vertical-align: top;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
 }
-.jd-table th { background: var(--surface-2); font-weight: 600; white-space: nowrap; }
-.jd-table code { white-space: nowrap; }
+.jd-table tbody tr:last-child td { border-bottom: 0; }
+.jd-table tbody tr { transition: background .12s ease; }
+.jd-table tbody tr:hover { background: var(--surface-2); }
+.jd-table td code { white-space: normal; }
+.jd-table .c-req { font-size: 14px; color: var(--text); padding-right: 24px; }
+.ref-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.ref-list code { white-space: nowrap; font-size: 12px; }
+.pri { font-size: 13px; }
+.pri-bonus { color: var(--muted); }
 .status {
   display: inline-block;
   padding: 2px 8px;
@@ -755,6 +793,26 @@ const stylesV2 = `
 .followup { margin: 6px 0; padding: 10px 14px; border-radius: 8px; background: var(--surface-2); font-size: 13.5px; }
 .followup .parent { color: var(--muted); font-size: 12px; }
 .followup .unknown { margin-top: 6px; color: var(--warn); }
+@media (min-width: 1180px) {
+  .decision-grid { grid-template-columns: 1fr 1fr; gap: 20px 32px; }
+  .decision-grid > div:last-child { grid-column: 1 / -1; }
+}
+@media (max-width: 900px) {
+  .jd-table { min-width: 660px; }
+  .jd-table .c-id { width: 74px; }
+  .jd-table .c-pri { width: 66px; }
+  .jd-table .c-status { width: 86px; }
+  .jd-table .c-ref { width: 134px; }
+  .jd-table th, .jd-table td { padding: 12px; }
+  .jd-table th { letter-spacing: .06em; }
+}
+@media print {
+  .jd-table-wrap { overflow: visible; border: 0; border-radius: 0; }
+  .jd-table { min-width: 0; }
+  .jd-table th { background: #f2f2f2; }
+  .decision-grid { display: block; }
+  .decision-grid > div { margin-bottom: 10px; }
+}
 `;
 
 function statusClass(status) {
@@ -784,9 +842,10 @@ export function renderReportHtmlV2(report, v2) {
 
   const jdRows = v2.jdItems.map((item) => {
     const refs = item.evidenceRefs.length
-      ? item.evidenceRefs.map((ref) => `<code>${escapeHtml(ref)}</code>`).join("、")
+      ? `<span class="ref-list">${item.evidenceRefs.map((ref) => `<code>${escapeHtml(ref)}</code>`).join("")}</span>`
       : "—";
-    return `<tr><td><code>${escapeHtml(item.id)}</code></td><td>${renderInline(item.text)}</td><td>${item.priority === "must" ? "必备" : "加分"}</td><td><span class="status ${statusClass(item.status)}">${escapeHtml(item.status)}</span></td><td>${refs}</td></tr>`;
+    const must = item.priority === "must";
+    return `<tr><td><code>${escapeHtml(item.id)}</code></td><td class="c-req">${renderInline(item.text)}</td><td><span class="pri${must ? "" : " pri-bonus"}">${must ? "必备" : "加分"}</span></td><td><span class="status ${statusClass(item.status)}">${escapeHtml(item.status)}</span></td><td>${refs}</td></tr>`;
   }).join("\n");
 
   const jdDetails = v2.jdItems.map((item) => {
@@ -900,6 +959,7 @@ ${notice}
 <div class="overview-head"><h2>岗位要求逐条对照</h2><div class="stats"><span><strong>${v2.jdItems.length}</strong>条要求</span></div></div>
 <p class="hero-sub">${renderInline(v2.jdLabel)}</p>
 <div class="jd-table-wrap"><table class="jd-table">
+<colgroup><col class="c-id"><col class="c-req"><col class="c-pri"><col class="c-status"><col class="c-ref"></colgroup>
 <thead><tr><th>编号</th><th>要求</th><th>优先级</th><th>匹配度</th><th>证据引用</th></tr></thead>
 <tbody>${jdRows}</tbody>
 </table></div>
