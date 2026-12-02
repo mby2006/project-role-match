@@ -60,7 +60,7 @@
 - `revision` 可省略，其他顶层字段必填。`scope` 写明实际检查的项目和模块。有 Git 时在 `revision` 记录提交号及相关未提交改动。
 - `matches` 按岗位相关性排序，每条至少有一个证据。`matches` 为空时 `gaps` 至少解释一个缺口。
 - 每条匹配填写 `category`（技术领域）、`analysis`（`flow`、`tradeoffs`、`limits` 三个字符串）和 `questions`（`question`、`answer` 对象数组）。旧输入可省略这三个字段，但 strict 门禁会拒绝。
-- `coverage` 可省略，声明本次应覆盖的技术领域。声明后 strict 要求每个领域出现在某条匹配的 `category`，或写入 `gaps` 并包含该领域名称。
+- `coverage` 可省略，声明本次应覆盖的技术领域。声明后 strict 要求每个领域出现在某条匹配的 `category`，或写入 `gaps` 并包含该领域名称。`matches` 为空（项目与岗位完全对不上）时省略 `coverage`，把应覆盖的领域名写进 `gaps`。
 - `path` 用项目根目录相对路径、`/` 分隔；`startLine` 从 1 开始；`excerpt` 为连续完整源码行，保留缩进，可用 `\n` 表示多行。CLI 统一换行后逐行比较。
 - `finding` 和 `interview` 保持在证据能支持的范围。
 
@@ -75,6 +75,7 @@
 | `schemaVersion` | `"2"` | 是 | 显式声明，不靠字段推断 |
 | `jd` | 对象 | 是 | 岗位要求清单，见下 |
 | `candidate` | 对象 | 是 | 求职者上下文，三项必填但值可为空数组 |
+| `project` | 对象 | 否 | 简历项目经历的项目信息，见下；建议填，缺省时该段只剩 bullet |
 | `decision` | 对象 | 是 | 决策卡数据源，见下 |
 
 **`jd`**（岗位基准）：
@@ -85,7 +86,7 @@
   - `id`：唯一标识，如 `JD-01`。
   - `text`：要求原文，单行。
   - `priority`：`"must"`（必备）或 `"plus"`（加分）。
-  - `level`：`"verified"`｜`"partial"`｜`"unverified"`｜`"not-implemented"` —— 证据覆盖层级，由模型依据源码判定。**模型不填 `status`；脚本按下方映射表回填 `status`。** 若输入自带 `status` 且与映射结果不一致，报错。
+  - `level`：`"verified"`｜`"partial"`｜`"unverified"`｜`"not-implemented"` —— 证据覆盖层级，由模型依据源码判定。**模型不填 `status`；脚本按下方映射表回填 `status`。** 若输入自带 `status` 且与映射结果不一致，报错。**层级与 `evidence[].layer` 必须自洽，脚本会确定性校验**：`verified` 要求引用里至少有一条 `implementation`，且至少有一条 `integration` 或 `runtime`（实现读到了，并且接进去了或跑过）；`partial` 只要求至少一条 `implementation`；只引入口（`entry`）的要求最多写 `unverified`。写错会直接报错并指出 `jd.items[i].level`。
   - `evidenceRefs`：只接受 `matches[].evidence[]` 中的源码证据 ID，格式为 `path:startLine`。ID 由脚本根据引用的路径和起始行号生成，模型应按该规则引用已有证据，不得自造 ID。`verified` 和 `partial` 至少需要一条；`unverified` 和 `not-implemented` 可留空，但留空时须在 `note` 写明缺口（strict 门禁会检查）。
   - `note`：可选说明；`unverified` / `not-implemented` 且 `evidenceRefs` 为空时须填写缺口说明。
 
@@ -93,15 +94,32 @@
 
 **`candidate`**（三项字段必须存在，值可为空数组；空值触发降级）：
 
-- `level`：`"campus"`｜`"experienced"`｜`"unknown"`。
+- `level`：`"campus"`（校招）｜`"experienced"`（社招）｜`"unknown"`。决定讲稿与 bullet 的侧重点（校招讲思路与学习、社招讲问题与取舍），并作为「候选人定位」显示在决策卡；填 `unknown` 时用中性表述。
 - `contribution`：数组，用户口述经转录并确认的个人贡献。每项 `{ "id": "contrib-1", "text": "我编写了唯一约束迁移脚本", "quote": "原话", "source": "chat"|"uploaded-doc" }`。`source` 为 `chat` 时须带 `quote`。报告在引用该条目的 bullet 下显示原话和来源类型，上传文档无原话时显示 `text`。
 - `metrics`：数组，量化事实。每项 `{ "id": "metric-1", "label": "QPS", "value": "1200", "source": "自报"|"<可定位记录>", "measurement": "场景/口径/基准" }`。`source` 与 `measurement` 必填。报告在引用该指标的 bullet 下显示 `label`、`value`、`source` 和 `measurement`。
-- `avoid`：数组，不想讲的内容。每项 `{ "id": "avoid-1", "text": "未上线的支付模块" }`。`avoid` 只作裁剪约束，不作事实来源。
+- `avoid`：数组，不想讲的内容。每项 `{ "id": "avoid-1", "text": "未上线的支付模块" }`。`avoid` 只作裁剪约束，不作事实来源。`text` 请写具体短语（建议 2 字以上），过短或过于通用的词会命中正常表述，把该讲的讲稿也一起拦掉。
+
+**`project`**（可选，简历项目经历的项目信息）：
+
+- `name`（必填，给了 `project` 就必须有）：项目名，如「预约样例 bookings」。
+- `kind`（可选）：项目性质，如「课程项目」「实习项目」「个人项目」。
+- `role`（可选）：你的角色，如「后端开发（独立完成）」。
+- `period`（可选）：时间，如「2026.03–2026.06」。
+- `stack`（可选）：技术栈字符串数组，如 `["Node.js", "Express", "PostgreSQL"]`。
+- `repo`（可选）：仓库地址，按原文展示，报告不会把它变成外链。
+
+这些字段由 Agent 从 `package.json`、`pom.xml`、`build.gradle`、Git remote 等自动读取并填写，不需要学生手写；读不到就留空，不要编造项目名或时间。报告在「求职交付物」开头生成「简历项目经历（可直接复制）」：项目名 + 角色/时间 + 技术栈 + 干净 bullet，来源与口径收在下面折叠的「核查版」里；HTML 另带一键复制。
 
 **`decision`**（决策卡）：
 
+- `action`（必填）：行动建议，回答「所以呢」，比 `conclusion` 更重要。
+  - `type`：`"apply"`（现在可以投）/ `"improve"`（先补再投）/ `"switch"`（建议换方向）。
+  - `summary`：一句话判断，如「现在可以投，但别把高并发当卖点」。
+  - `nextStep`：具体下一步动作，必填。不要写「继续努力」这类无法执行的话。
+  - `horizon`（可选）：大概需要多久，如「1 天」「2 周」。
+  - **一致性校验**：`type` 为 `apply` 时，至少一条 `must` 要求的 `level` 必须是 `verified` 或 `partial`，否则直接报错——不能一边说能投，一边没有任何必备项被证实。**且主打亮点必须挂在这样的必备项上**：`decision.highlights` 非空时，至少要有一个亮点出现在某条 `verified`/`partial` 的 `must` 项 `evidenceRefs` 所指向的匹配点里，否则报错。不然学生可以用一条次要必备项撑「可以投」，主推的却是加分项。
 - `conclusion`：匹配结论字符串。
-- `highlights`：1–3 个主打亮点，每个必须是某个 `matches[].title`，且不得重复。不足 3 个写实际数量，禁止虚构。
+- `highlights`：0–3 个主打亮点，每个必须是某个 `matches[].title`，且不得重复。不足 3 个写实际数量，禁止虚构；**项目与岗位完全对不上时可传空数组**，此时报告不生成求职交付物章节，匹配结论与缺口语义由 `conclusion`、`jd.items[]`、`gaps` 承担。
 - `pitch`：一句话介绍。
 - `suitableRoles`：适合投什么岗。
 
@@ -109,27 +127,111 @@
 
 `decision.highlights` 中的匹配点必填 `pitch`、`scripts` 和 `scriptRefs`。其他匹配点可省略这三个字段，`scripts` 与 `scriptRefs` 须同时提供或同时省略。
 
-- `evidence[]` 每项新增 `id`（稳定引用标识，格式 `path:startLine`，由脚本确定性生成，模型无需填写）。
+- `evidence[]` 每项新增 `id`（稳定引用标识，格式 `path:startLine`，由脚本确定性生成，模型无需填写）和 **`layer`（必填）**：`"entry"`（路由注册、导出函数、CLI 命令、事件处理器）、`"implementation"`（关键分支、数据读写、错误处理、DDL）、`"integration"`（启动注册、路由挂载、迁移、环境配置）、`"runtime"`（测试、基准记录、日志、部署配置）。层级决定岗位要求能写到哪一档匹配度，报告会在每条引用后标出层级。
 - `pitch`：一句话介绍（用于决策卡下钻）。
-- `scripts`：`{ "1min": "...", "3min": "...", "5min": "..." }` 三个键必填，分时长讲稿。
+- `scripts`：`{ "1min": "...", "3min": "...", "5min": "..." }` 三个键必填，分时长讲稿。**讲稿正文里的量化数字同样要挂指标**：某档讲稿出现百分比、QPS、次数等量化表述时，该档 `scriptRefs` 必须至少有一条 `candidate.metrics[]` 引用，否则报错。**`5min` 还可以写成对象**：`{ "opening": "...", "implementation": "...", "tradeoffs": "...", "limits": "...", "verification": "..." }`（开场/实现/取舍/边界/验证），至少一段、每段非空，其他键名会报错。分段只影响渲染，`scriptRefs.5min` 仍是一组引用；`trigger` 可落在任意一段。
 - `scriptRefs`：对象，键必须恰好为 `1min`、`3min`、`5min`。每个键对应至少含一条引用的字符串数组，可引用源码证据 ID（`path:startLine`）、`candidate.contribution[].id`（`contrib-*`）或 `candidate.metrics[].id`（`metric-*`）。讲稿中出现「我负责」「团队实现」等贡献表述时，该段必须引用至少一条 `contribution`。Markdown 和 HTML 均在讲稿正文后展示「依据」。
-- `resumeBullets`：数组，每项：
+- `resumeBullets`：数组，每项（**层标签必须有对应证据，不能只当形容词**）：
   - `text`：bullet 正文。
-  - `layer`：`"source"`（源码可证）或 `"user-confirmed"`（用户确认）。
+  - `layer`：`"source"`（源码可证）或 `"user-confirmed"`（用户确认）。`source` 的 `evidenceRefs` 至少要有一条源码引用；`user-confirmed` 至少要有一条 `candidate.contribution[]` 或 `candidate.metrics[]` id。缺了直接报错——「源码可证」不能空口说，「用户确认」不能没有你确认过的那条。
   - `evidenceRefs`：字符串数组，可引用源码证据 ID（`path:startLine`）、`candidate.contribution[].id` 或 `candidate.metrics[].id`。
   - `kind`：`"result"`（成果型）或 `"behavior"`（行为型）。`kind=result` 时 `result` 必填。
-  - `result`：可选，量化结果文本；出现量化数字时必须在此，并配 `metricsRefs` 指向 `candidate.metrics[]` 条目 id。
+  - `result`：可选，量化结果文本；出现量化数字时必须在此，并配 `metricsRefs` 指向 `candidate.metrics[]` 条目 id。**`text` 里同样不能藏数字**：`text` 或 `result` 出现百分比、`QPS 1200`、`3 次/日` 这类量化表述时，必须配非空的 `metricsRefs`，否则报错（`kind=behavior` 也一样）。
   - `metricsRefs`：可选字符串数组。
-  - `layer=source` 时，`text` 禁止使用「我设计」「团队实现」等贡献表述，`result` 必须省略。`kind=result` 时须使用 `layer=user-confirmed`，并在 `metricsRefs` 中引用已有指标。
+  - `layer=source` 时，`text` 禁止使用第一人称贡献表述（`我/本人/我们/团队` + 参与、设计、实现、编写、负责、开发、主导、搭建、优化、完成、维护、协助、重构、改造、部署、上线、迁移、接入等动词），`result` 必须省略。`kind=result` 时须使用 `layer=user-confirmed`，并在 `metricsRefs` 中引用已有指标。
 - `followups`：数组（追问树），每项 `{ "parentIndex": 0, "question": "...", "answer": "...", "whenUnknown": "不会时怎么答" }`，`parentIndex` 落在 `questions` 下标范围内。
+  - `trigger`（可选）：讲稿里会引出这个追问的原句片段，必须**逐字出现在某一档 `scripts` 中**（校验会核对，不在讲稿里直接报错）。填了之后，报告在讲稿该处标〔追问N〕、在该档讲稿下列出「可能被追问」清单，追问树里也会标出对应打断点。建议取不含 `**`、反引号等格式标记的连续句子，便于精确定位。
+- `questions[].whenUnknown`（可选）：主问题的「不会时怎么答」。渲染在「面试追问与答题要点」每条答案下方，与追问树同口径。主问题答案先讲本项目源码能证实的行为，再讲通用原理；通用原理须显式标注「通用原理」，报告也会提示这部分不计入项目证据。
 
-`matches` 的公共字段（`title`/`category`/`requirement`/`finding`/`analysis`/`interview`/`questions`/`evidence`）要求与 v1 相同。`gaps` 必填（`matches` 为空时至少 1 条）。
+`matches` 的公共字段（`title`/`category`/`requirement`/`finding`/`analysis`/`interview`/`questions`/`evidence`）要求与 v1 相同。v2 里这些字段不是附录：`interview` 与 `questions[].answer` 会和 `analysis` 一起挂在该匹配点首次出现的那条岗位要求下；后续引用同一证据的要求只写「详见 JD-01」。所以主问题答案是必看内容，不是可选装饰——`questions` 少于 3 道在 strict 下会被拦。`gaps` 必填（`matches` 为空时至少 1 条）。
 
-简历 bullet 的 `text`、`result` 或任一段 `scripts` 正文包含 `candidate.avoid[].text` 时，输入校验会指出字段路径和命中的原文。比较前会合并连续空白、去除首尾空白并转为小写。上述约束在 standard 和 strict 下均为硬错误。
+`gaps` 在 v2 渲染时归入「面试时说明即可」一档；`jd.items[]` 里 `unverified` / `not-implemented` 的条目会按 `priority` 自动分到「现在就该补」（必备）和「有余力再补」（加分）。所以**硬缺口要写进 `jd.items[]`**，`gaps` 只放没有对应岗位要求的边界（接入、运行结果、个人职责），同一件事不要两处都写。
+
+简历 bullet 的 `text`、`result`、任一段 `scripts` 正文、`matches[].interview`，以及 `questions[].answer`、`followups[].answer` 包含 `candidate.avoid[].text` 时，输入校验会指出字段路径和命中的原文。比较前会合并连续空白、去除首尾空白并转为小写。上述约束在 standard 和 strict 下均为硬错误。
 
 ### 通用岗位画像（无 JD 时）
 
 只有岗位名称时，`jd.source` 填 `"role-baseline"`，`jd.label` 必须标明 AI 生成、非用户 JD。报告会在决策卡和待核实事项里提示补充真实 JD 复核。不得把通用画像条目写成用户公司的实际要求。
+
+### 最小可运行示例（v2）
+
+下面这份输入配合 `examples/booking/` 可以直接跑通 `--quality strict`，字段是 v2 的下限：1 个匹配点、3 处不同位置的证据（入口 / 实现 / 接入，缺接入就只能写 `partial`）、3 道追问、1 条行为型 bullet、1 条追问、1 段讲稿三档，外加可选的 `project`。从零写报告时先照抄结构，再把 `path`/`startLine`/`excerpt` 换成自己项目里**真实读到**的内容（`excerpt` 逐行匹配、保留缩进），最后用 `check` 验证。
+
+```json
+{
+  "schemaVersion": "2",
+  "role": "后端开发",
+  "basis": "按岗位要求逐条核对预约模块源码。",
+  "scope": "预约接口入口、数据库约束与应用挂载。",
+  "jd": {
+    "source": "user-provided",
+    "label": "目标公司 JD",
+    "items": [
+      { "id": "JD-01", "text": "熟悉数据库唯一约束与并发写入", "priority": "must",
+        "level": "verified", "evidenceRefs": ["schema.sql:5", "server.mjs:8"] }
+    ]
+  },
+  "candidate": { "level": "campus", "contribution": [], "metrics": [], "avoid": [] },
+  "project": {
+    "name": "预约样例",
+    "role": "后端开发",
+    "stack": ["Node.js", "PostgreSQL"]
+  },
+  "decision": {
+    "action": {
+      "type": "apply",
+      "summary": "现在可以投后端岗，主打数据库约束这条真证据。",
+      "nextStep": "面试时说清唯一约束如何兜住并发重复写入；被问到压测就如实说明未做。"
+    },
+    "conclusion": "核心要求有源码证据，可投后端岗。",
+    "highlights": ["防止重复预约"],
+    "pitch": "用数据库唯一约束保证预约一致性的后端项目。",
+    "suitableRoles": "后端开发"
+  },
+  "matches": [
+    {
+      "title": "防止重复预约",
+      "category": "数据库与数据一致性",
+      "requirement": "JD-01 数据库唯一约束与并发写入",
+      "finding": "预约接口写入时由组合唯一约束拦截重复记录。",
+      "analysis": {
+        "flow": "POST /bookings 写入用户和时段，数据库按组合唯一约束判重。",
+        "tradeoffs": "把并发正确性交给数据库，而不是先查后插。",
+        "limits": "只覆盖同一用户同一时段，不能限制时段被别人占用。"
+      },
+      "interview": "讲清先查后插在并发下失效、唯一约束如何兜底。",
+      "questions": [
+        { "question": "为什么不先查询再插入？", "answer": "查询与写入之间可能被其他请求插入，唯一约束才能在并发下保证结果。", "whenUnknown": "记不清并发细节时，就说清「先查后插拦不住重复，所以约束放在数据库层」。" },
+        { "question": "唯一约束覆盖哪些列？", "answer": "用户与时段的组合，而不是时段单独唯一。" },
+        { "question": "如何验证重复请求？", "answer": "并发提交相同用户和时段，断言最终只有一行。" }
+      ],
+      "evidence": [
+        { "path": "bookings.mjs", "startLine": 2, "layer": "entry", "excerpt": "  router.post(\"/bookings\", async (request, response) => {" },
+        { "path": "schema.sql", "startLine": 5, "layer": "implementation", "excerpt": "  UNIQUE (user_id, slot_id)" },
+        { "path": "server.mjs", "startLine": 8, "layer": "integration", "excerpt": "  registerBookings(router, db);\n  app.use(\"/api\", router);" }
+      ],
+      "pitch": "组合唯一约束解决重复预约。",
+      "scripts": {
+        "1min": "预约接口写入时用组合唯一约束判重，重复请求只会留下一行。",
+        "3min": "从 POST /bookings 的写入路径讲起，说明唯一约束在数据库层拦截重复预约，并解释先查后插在并发下的失效场景。",
+        "5min": "在前述基础上补充错误分支与边界：只覆盖同一用户同一时段，跨时段冲突需要额外设计。"
+      },
+      "scriptRefs": {
+        "1min": ["schema.sql:5"],
+        "3min": ["bookings.mjs:2", "schema.sql:5"],
+        "5min": ["bookings.mjs:2", "schema.sql:5"]
+      },
+      "resumeBullets": [
+        { "text": "用组合唯一约束防止重复预约，避免并发下的重复写入。", "layer": "source", "kind": "behavior", "evidenceRefs": ["schema.sql:5"] }
+      ],
+      "followups": [
+        { "parentIndex": 0, "question": "分库分表后唯一约束还成立吗？", "answer": "需要让同一用户的时段落在同一分片，否则约束失效。", "whenUnknown": "如实说明未做分片，不展开。" }
+      ]
+    }
+  ],
+  "gaps": ["并发压测未执行，重复请求的实际行为未运行验证。"]
+}
+```
 
 ## 质量门禁
 
@@ -143,12 +245,26 @@
 
 schemaVersion 2 追加两道门禁：
 
-- `jd-evidence` 要求每条岗位要求有结论。`verified` / `partial` 须有至少一条源码引用，由前置校验保证。`unverified` / `not-implemented` 须有至少一条源码引用或非空的 `note`，两者均缺失时 standard 给警告，strict 报错。`checked` 是有结论的岗位要求数，`total` 是岗位要求总数。
-- `deliverables` 只检查 `decision.highlights` 中的主打亮点。每条亮点须有至少 2 处不同位置的源码引用，按 `path:startLine` 去重。证据不足时 standard 给警告，strict 报错。缺少简历 bullet 或追问树时，两种模式均给警告。`checked` 只统计证据数量达标的亮点，`total` 是主打亮点总数。
+- `jd-evidence` 要求每条岗位要求有结论。`verified` / `partial` 须有至少一条源码引用，且引用层级要支撑该结论（`verified` = 实现 + 接入或运行，`partial` = 实现），由前置校验保证，不满足直接报错、不进入门禁。`unverified` / `not-implemented` 须有至少一条源码引用或非空的 `note`，两者均缺失时 standard 给警告，strict 报错。`checked` 是有结论的岗位要求数，`total` 是岗位要求总数。
+- `deliverables` 只检查 `decision.highlights` 中的主打亮点。每条亮点须有至少 2 处不同位置的源码引用，按 `path:startLine` 去重。证据不足时 standard 给警告，strict 报错。缺少简历 bullet 或追问树时，standard 给警告、strict 报错。`checked` 只统计证据数量达标的亮点，`total` 是主打亮点总数。
 
 ## 输出
 
 `check` 校验输入与源码，`write` 校验通过后保存同名 Markdown、独立 HTML 和门禁回执。成功时标准输出为 JSON，含 `ok`、`matches`、`citations`、`quality`；写入时另含 `path`（Markdown）、`htmlPath`、`receiptPath`。`quality` 含 `profile`、`ok`、`gates`、`errors`、`warnings`。失败时返回非零退出码并输出原因。`schemaVersion` 不出现在 stdout 与回执中。
+
+**`check --format markdown`** 直接输出报告正文（与 `.md` 同源），供纯聊天交付使用，避免 Agent 自己重渲染后与校验结果不一致；`--format json` 是默认值，只允许 `json`/`markdown`，`write` 不接受 `markdown`。
+
+**`--include-excerpts`**（check/write 均可）让每条证据引用附带 1–3 行已逐行核对过的源码摘录：Markdown 用 `~~~` 围栏，HTML 用可折叠的 `<details>`。默认关闭；打开后报告会内嵌源码，对外分享前先确认没有凭据或敏感代码。
+
+加 `--json-errors` 时，失败信息改为向 stderr 输出单行 JSON：`{"ok":false,"code":"V2_INPUT","field":"matches[0].pitch","message":"..."}`。`field` 是出错的字段路径，`code` 为 `V2_INPUT`（v2 字段校验）或 `ERROR`（门禁、文件与参数错误）。不加该参数时输出人类可读文本加一行中文指引。
+
+### 分阶段交付（`--stage`）
+
+`--stage card` 只输出决策卡版：决策卡、岗位要求逐条对照、待核实，**不渲染下钻**（项目做法/分析/面试讲法/主问题都不出现），一屏能看完；也**不要求** `scripts`/`scriptRefs`/`resumeBullets`/`followups`，门禁跳过 `deliverables`（共五道）。此时 `decision.highlights` 仍需 `pitch`（一句话亮点），否则决策卡只有标题。产物文件名带 `-card` 后缀，回执记录 `"stage": "card"`。
+
+`--stage brief` 输出一页面试速查卡：项目名/角色/技术栈一行（取自 `project`，未填则不显示）、行动建议、每个亮点一句话与首条证据、该亮点的**主问题与答法**（`questions[]`，含 `whenUnknown` 的「不会时怎么答」，与完整版同口径）、最多两个可能被追问的问题、「答不上来时」的说法（取自 `followups[].whenUnknown`）、**不要主动展开**（`avoid`）与**被问到要如实说明**（`gaps`）分列、通用画像时的岗位基准警示。文件名带 `-brief`，门禁同样跳过 `deliverables`；`followups` 缺失时只是不显示追问区块，不报错，主问题照常输出。
+
+`--stage full`（默认）产出完整作战包。`card` 与 `brief` 仅适用于 `schemaVersion: "2"`。
 
 ### 回执
 
@@ -166,4 +282,38 @@ schemaVersion 2 追加两道门禁：
 
 `verify --root <项目根目录> --receipt <回执路径|->` 读取回执，重新计算 Markdown 和 HTML 的 SHA-256 与字节数，并检查回执 schema、产物是否缺失及路径边界。成功时输出每个产物的 `status: "match"`、预期/实际哈希和字节数；文件缺失、被修改、路径越界或 schema 不匹配时返回非零退出码并列出原因。`--receipt -` 从标准输入读取回执。
 
+追加 `--check-sources` 会按回执里的 `sources[]` 重算每条引用的摘录哈希，输出 `sources: { ok, checked, stale[] }`。`stale` 的 `status` 取值：`mismatch`（行错位或内容改了）、`missing`（文件已删）、`unreadable`、`outside`（越出项目）、`invalid-path`/`invalid-lines`（快照本身异常）。该检查只报告不阻断：`sources.ok` 为 `false` 时整体 `ok` 仍为 `true`，由你判断是否重跑报告。v1 回执没有 `sources`，返回 `checked: 0` 和说明。
+
 两个产物的相对路径均须以 `.project-role-match/` 开头，解析后的文件也须位于该目录下。
+
+## 常见报错对照
+
+CLI 的报错主体是英文（便于跨语言环境检索），下表给出中文含义与修法。字段细节以上文各节为准。
+
+| 报错片段 | 中文含义 | 修法 |
+|---|---|---|
+| `must be a non-empty string` | 字段为空或不是字符串 | 填非空文本；标 `single-line` 的字段不能含换行 |
+| `must be an array with at least N item(s)` | 数组条目不足 | 补齐条目，如每处证据至少 1 条 |
+| `is not any matches[].title` | `highlights` 写了不存在的标题 | 改成 `matches` 里已有的 `title`，逐字一致（含空格） |
+| `duplicates` | 标题或 id 重复 | 换成唯一值 |
+| `Source file does not exist` | 引用的源码路径不存在 | 用项目根目录相对路径、`/` 分隔，并确认文件真实存在 |
+| `Source excerpt does not match` | 摘录与源码不一致 | 回到源码按原样复制（保留缩进），不要为了迁就结论改摘录 |
+| `Invalid project-relative source path` | 路径非法 | 去掉盘符与反斜杠，禁止 `..`，改成 `src/app.ts` 形式 |
+| `references unknown id` | 引用了不存在的证据 id | id 由脚本按 `path:startLine` 生成，只能引用已出现在 `evidence[]` 里的位置 |
+| `requires at least one source evidence` | `verified`/`partial` 却没有源码证据 | 补 `evidenceRefs`，或把 `level` 降为 `unverified` 并写 `note` |
+| `contain no "implementation" layer citation` | 只引入口行就写「已证实/部分证实」 | 把处理器、SQL、DDL 等关键行为行加成 `layer: "implementation"`，或降级为 `unverified` |
+| `cites no "integration" or "runtime" evidence` | 有实现但没证明接进去或跑过 | 补启动注册/路由挂载/迁移（`integration`）或测试/基准（`runtime`），或改成 `partial` |
+| `evidence[i].layer must be one of` | 漏写或写错证据层级 | 每条 `evidence[]` 必填 `layer`：`entry`/`implementation`/`integration`/`runtime` |
+| `project.name must be a non-empty` | 给了 `project` 却没有项目名 | 补 `project.name`，或整块删掉 |
+| `has no resume bullet` / `has no followup tree` | 主打亮点缺交付物 | 补 `resumeBullets`/`followups`；strict 下阻断，standard 仅警告 |
+| `must not be hand-set` | 手填了 `status` | 只填 `level`，`status` 由脚本按映射表回填 |
+| `first-person contributor claim` | `source` 层出现第一人称贡献表述（我/本人/我们/团队 + 参与、设计、实现、优化、完成、维护、协助等） | 改第三人称，或移到 `user-confirmed` 并补 `contribution` |
+| `layer is "source" but evidenceRefs contains no source citation` | 标了「源码可证」却没有源码引用 | 补 `file:line`，或把标签改成 `user-confirmed` 并挂确认条目 |
+| `layer is "user-confirmed" but evidenceRefs contains no candidate.contribution` | 标了「用户确认」却没有确认过的条目 | 挂 `contrib-*` / `metric-*`，或降级为 `source` |
+| `contains a quantified claim but metricsRefs is empty` | 正文或 result 里写了数字却没来源 | 把数字挪进 `candidate.metrics[]` 并挂 id，或改成定性描述 |
+| `mentions a quantified result but ... contains no metric reference` | 讲稿报了数字，`scriptRefs` 里没有指标 | 给该档补 `metric-*`，或删掉数字 |
+| `none of decision.highlights ... is backed by a verified or partial must-have` | 建议「现在投」，但亮点只挂在加分项上 | 把亮点挂到已证实/部分证实的必备项，或改成 `improve` |
+| `metricsRefs is empty` | 成果型 bullet 没有量化来源 | 补 `metricsRefs` 指向 `candidate.metrics[]`，或改 `kind=behavior` |
+| `contains excluded candidate.avoid text` | 命中了“不想讲”的内容 | 删掉该表述，或调整 `candidate.avoid` |
+| `Quality gate failed (strict)` | 质量门禁未通过 | 按下方逐条 `- ` 提示定位；只想先出稿可用 `--quality standard` |
+| `ERR_MODULE_NOT_FOUND` | 安装不完整，`bin/` 少了模块 | 重新复制整个 `project-role-match/` 目录，不要只挑文件 |

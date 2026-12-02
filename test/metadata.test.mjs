@@ -17,3 +17,17 @@ test("package license matches the repository license", async () => {
   assert.match(license, /^MIT License\n/);
   assert.match(license, /Copyright \(c\) 2026 mby/);
 });
+
+test("skill frontmatter version and license match package.json", async () => {
+  const skill = await readFile(new URL("../project-role-match/SKILL.md", import.meta.url), "utf8");
+  const frontmatter = skill.match(/^---\n([\s\S]*?)\n---/);
+  assert.ok(frontmatter, "SKILL.md must start with a frontmatter block");
+
+  const version = frontmatter[1].match(/^version: (.+)$/m);
+  assert.ok(version, "SKILL.md frontmatter must declare version");
+  assert.equal(version[1].trim(), packageJson.version);
+
+  const license = frontmatter[1].match(/^license: (.+)$/m);
+  assert.ok(license, "SKILL.md frontmatter must declare license");
+  assert.equal(license[1].trim(), packageJson.license);
+});

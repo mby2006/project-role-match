@@ -101,24 +101,24 @@ for (const [profile, status, severity] of [
     assert.deepEqual(quality.warnings, strict ? [] : [message]);
   });
 
-  test(`v2 ${profile} quality warns about missing bullets and followups without blocking`, () => {
+  test(`v2 ${profile} quality ${strict ? "blocks" : "warns about"} missing bullets and followups`, () => {
     const fixture = v2Fixture(profile);
     fixture.v2.deliverablesByTitle.set("A", { resumeBullets: [], followups: [] });
     const quality = evaluateReportQuality(fixture);
-    const warnings = [
+    const messages = [
       'highlight "A" has no resume bullet; the pack promises one per highlight (deliverables)',
       'highlight "A" has no followup tree; the pack promises one per highlight (deliverables)',
     ];
 
-    assert.equal(quality.ok, true);
+    assert.equal(quality.ok, !strict);
     assert.deepEqual(quality.gates.find(({ id }) => id === "deliverables"), {
       id: "deliverables",
-      status: "warn",
+      status,
       checked: 1,
       total: 1,
-      issues: warnings.map((message) => ({ severity: "warning", message })),
+      issues: messages.map((message) => ({ severity, message })),
     });
-    assert.deepEqual(quality.errors, []);
-    assert.deepEqual(quality.warnings, warnings);
+    assert.deepEqual(quality.errors, strict ? messages : []);
+    assert.deepEqual(quality.warnings, strict ? [] : messages);
   });
 }

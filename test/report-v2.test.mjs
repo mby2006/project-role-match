@@ -12,11 +12,7 @@ const example = JSON.parse(readFileSync(
 const report = {
   matches: [{
     title: "防止重复预约",
-    evidence: [
-      { path: "bookings.mjs", startLine: 2 },
-      { path: "bookings.mjs", startLine: 6 },
-      { path: "schema.sql", startLine: 5 },
-    ],
+    evidence: example.matches[0].evidence.map(({ path, startLine, layer }) => ({ path, startLine, layer })),
     questions: example.matches[0].questions,
   }],
   gaps: example.gaps,
@@ -39,6 +35,87 @@ const invalidInputs = [
     error: /requires at least one source evidence/,
   },
   {
+    name: "a verified JD item backed only by an entry citation",
+    mutate: (input) => { input.jd.items[0].evidenceRefs = ["bookings.mjs:2"]; },
+    error: /jd\.items\[0\]\.level is "verified" but its evidenceRefs contain no "implementation" layer citation/,
+  },
+  {
+    name: "a verified JD item without wiring or runtime evidence",
+    mutate: (input) => { input.jd.items[0].evidenceRefs = ["bookings.mjs:2", "bookings.mjs:3"]; },
+    error: /cites no "integration" or "runtime" evidence/,
+  },
+  {
+    name: "a partial JD item backed only by an entry citation",
+    mutate: (input) => {
+      input.jd.items[1].evidenceRefs = ["bookings.mjs:2"];
+      input.jd.items[1].note = "只读到路由注册";
+    },
+    error: /jd\.items\[1\]\.level is "partial" but its evidenceRefs contain no "implementation" layer citation/,
+  },
+  {
+    name: "an evidence citation without a layer",
+    mutate: (input) => { delete input.matches[0].evidence[0].layer; },
+    error: /matches\[0\]\.evidence\[0\]\.layer must be a non-empty single-line string/,
+  },
+  {
+    name: "an unknown evidence layer",
+    mutate: (input) => { input.matches[0].evidence[0].layer = "runtime-ish"; },
+    error: /matches\[0\]\.evidence\[0\]\.layer must be one of entry, implementation, integration, runtime/,
+  },
+  {
+    name: "an unknown 5-minute script segment",
+    mutate: (input) => { input.matches[0].scripts["5min"].summary = "多出来的一段"; },
+    error: /matches\[0\]\.scripts\.5min contains unexpected key "summary"/,
+  },
+  {
+    name: "an empty 5-minute script segment object",
+    mutate: (input) => { input.matches[0].scripts["5min"] = {}; },
+    error: /matches\[0\]\.scripts\.5min must be a non-empty string or an object with/,
+  },
+  {
+    name: "a blank 5-minute script segment",
+    mutate: (input) => { input.matches[0].scripts["5min"].opening = "  "; },
+    error: /matches\[0\]\.scripts\.5min\.opening must be a non-empty string/,
+  },
+  {
+    name: "a project block without a name",
+    mutate: (input) => { delete input.project.name; },
+    error: /project\.name must be a non-empty single-line string/,
+  },
+  {
+    name: "a project stack entry that is not text",
+    mutate: (input) => { input.project.stack = ["Node.js", 42]; },
+    error: /project\.stack\[1\] must be a non-empty single-line string/,
+  },
+  {
+    name: "an apply action when no must-have requirement is evidenced",
+    mutate: (input) => {
+      for (const item of input.jd.items) {
+        if (item.priority === "must") {
+          item.level = "unverified";
+          item.evidenceRefs = [];
+          item.note = "源码未覆盖该要求";
+        }
+      }
+    },
+    error: /no must-have JD item is verified or partial/,
+  },
+  {
+    name: "a missing decision action",
+    mutate: (input) => { delete input.decision.action; },
+    error: /decision\.action is required/,
+  },
+  {
+    name: "an unknown action type",
+    mutate: (input) => { input.decision.action.type = "maybe"; },
+    error: /decision\.action\.type must be one of apply, improve, switch/,
+  },
+  {
+    name: "an action without a next step",
+    mutate: (input) => { input.decision.action.nextStep = "  "; },
+    error: /decision\.action\.nextStep must be a non-empty string/,
+  },
+  {
     name: "a duplicate decision highlight",
     mutate: (input) => { input.decision.highlights.push(input.decision.highlights[0]); },
     error: /duplicates/,
@@ -49,7 +126,32 @@ const invalidInputs = [
     error: /metricsRefs is empty/,
   },
   {
+    name: "a source bullet without any source citation",
+    mutate: (input) => { input.matches[0].resumeBullets[0].evidenceRefs = ["contrib-1"]; },
+    error: /matches\[0\]\.resumeBullets\[0\]\.layer is "source" but evidenceRefs contains no source citation/,
+  },
+  {
+    name: "a user-confirmed bullet with no contribution or metric",
+    mutate: (input) => { input.matches[0].resumeBullets[1].evidenceRefs = ["schema.sql:5"]; },
+    error: /matches\[0\]\.resumeBullets\[1\]\.layer is "user-confirmed" but evidenceRefs contains no candidate\.contribution/,
+  },
+  {
+    name: "a behavior bullet that smuggles in a quantified number",
+    mutate: (input) => { input.matches[0].resumeBullets[0].text = "用组合唯一约束处理重复预约，重复预约从 3 次/日降到 0。"; },
+    error: /matches\[0\]\.resumeBullets\[0\]\.text contains a quantified claim but metricsRefs is empty/,
+  },
+  {
+    name: "a script that quotes a number without a metric reference",
+    mutate: (input) => { input.matches[0].scripts["1min"] = "把写入路径压到 QPS 1200，重复率降到 0%。"; },
+    error: /matches\[0\]\.scripts\.1min mentions a quantified result but matches\[0\]\.scriptRefs\.1min contains no metric reference/,
+  },
+  {
     name: "a first-person claim in a source bullet",
+    mutate: (input) => { input.matches[0].resumeBullets[0].text = "我参与实现了预约接口。"; },
+    error: /matches\[0\]\.resumeBullets\[0\]\.layer is "source" but text uses a first-person contributor claim/,
+  },
+  {
+    name: "a first-person claim with an unlisted verb",
     mutate: (input) => { input.matches[0].resumeBullets[0].text = "我实现了预约接口。"; },
     error: /first-person contributor claim/,
   },
@@ -144,6 +246,36 @@ const invalidInputs = [
     error: /matches\[0\]\.scripts\.3min contains excluded candidate\.avoid text "尚未上线的支付模块"/,
   },
   {
+    name: "avoid text in an interview explanation",
+    mutate: (input) => { input.matches[0].interview = "可以讲尚未上线的支付模块是怎么设计的。"; },
+    error: /matches\[0\]\.interview contains excluded candidate\.avoid text/,
+  },
+  {
+    name: "avoid text in a question answer",
+    mutate: (input) => { input.matches[0].questions[0].answer = "尚未上线的支付模块就是这样做。"; },
+    error: /matches\[0\]\.questions\[0\]\.answer contains excluded candidate\.avoid text/,
+  },
+  {
+    name: "an empty whenUnknown on a main question",
+    mutate: (input) => { input.matches[0].questions[0].whenUnknown = "  "; },
+    error: /matches\[0\]\.questions\[0\]\.whenUnknown must be a non-empty string/,
+  },
+  {
+    name: "avoid text in a followup answer",
+    mutate: (input) => { input.matches[0].followups[0].answer = "可以参考尚未上线的支付模块。"; },
+    error: /matches\[0\]\.followups\[0\]\.answer contains excluded candidate\.avoid text/,
+  },
+  {
+    name: "a followup trigger that is absent from every script",
+    mutate: (input) => { input.matches[0].followups[0].trigger = "这句话不在讲稿里"; },
+    error: /matches\[0\]\.followups\[0\]\.trigger must appear verbatim in one of matches\[0\]\.scripts/,
+  },
+  {
+    name: "an empty followup trigger",
+    mutate: (input) => { input.matches[0].followups[0].trigger = "  "; },
+    error: /matches\[0\]\.followups\[0\]\.trigger must be a non-empty single-line string/,
+  },
+  {
     name: "a result on a source-layer behavior bullet",
     mutate: (input) => { input.matches[0].resumeBullets[0].result = "重复预约从 3 次/日降到 0"; },
     error: /matches\[0\]\.resumeBullets\[0\]\.result must be omitted when layer is "source"/,
@@ -157,6 +289,17 @@ for (const { name, mutate, error } of invalidInputs) {
     assert.throws(() => validateV2Input(input, report), error);
   });
 }
+
+test("v2 accepts a segmented 5-minute script and matches triggers across segments", () => {
+  const input = structuredClone(example);
+  const followup = input.matches[0].followups[0];
+  followup.trigger = "不需要各自实现分布式锁";
+  const validated = validateV2Input(input, report);
+  const { deliverablesByTitle } = buildV2Data(report, validated);
+  const script = deliverablesByTitle.get("防止重复预约").scripts["5min"];
+  assert.deepEqual(Object.keys(script), ["opening", "implementation", "tradeoffs", "limits", "verification"]);
+  assert.match(script.tradeoffs, /分布式锁/);
+});
 
 test("v2 resolves JD evidence and assembles both provenance sources for a result bullet", () => {
   const validated = validateV2Input(structuredClone(example), report);
@@ -181,6 +324,20 @@ test("v2 accepts a non-highlight without pitch, scripts or scriptRefs", () => {
   assert.deepEqual(validated.deliverables[1], {
     pitch: undefined, scripts: undefined, scriptRefs: undefined, resumeBullets: [], followups: [],
   });
+});
+
+test("v2 accepts an empty highlight list when nothing matches the role", () => {
+  const input = structuredClone(example);
+  input.decision.highlights = [];
+  for (const match of input.matches) {
+    delete match.pitch;
+    delete match.scripts;
+    delete match.scriptRefs;
+    delete match.resumeBullets;
+    delete match.followups;
+  }
+  const validated = validateV2Input(input, report);
+  assert.deepEqual(validated.decision.highlights, []);
 });
 
 test("v2 keeps typed script references from the complete example in render data", () => {

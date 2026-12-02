@@ -4,7 +4,7 @@ const minimumQuestions = 3;
 const maximumQuestions = 5;
 const recommendedCategories = 3;
 
-export function evaluateReportQuality({ input, report, coverage, profile, schemaVersion, v2 }) {
+export function evaluateReportQuality({ input, report, coverage, profile, schemaVersion, v2, stage = "full" }) {
   if (profile !== "standard" && profile !== "strict") {
     throw new Error('--quality must be "standard" or "strict".');
   }
@@ -152,32 +152,37 @@ export function evaluateReportQuality({ input, report, coverage, profile, schema
       }
     }
 
-    const deliverables = {
-      id: "deliverables",
-      status: "pass",
-      checked: 0,
-      total: v2.decision.highlights.length,
-      issues: [],
-    };
-    for (const title of v2.decision.highlights) {
-      const match = report.matches.find((item) => item.title === title);
-      const { resumeBullets, followups } = v2.deliverablesByTitle.get(title);
-      const count = new Set(match.evidence.map(evidenceId)).size;
-      const highlight = `highlight ${JSON.stringify(title)}`;
-      if (count < 2) {
-        const noun = count === 1 ? "citation" : "citations";
-        record(deliverables, severity, `${highlight} has ${count} distinct source ${noun}; at least 2 distinct source citations required (deliverables)`);
-      } else {
-        deliverables.checked += 1;
+    qualityGates.push(jdEvidence);
+
+    // 决策卡与速查卡不承载求职交付物，跳过对应门禁；证据质量仍由 citations 与 jd-evidence 把关。
+    if (stage === "full") {
+      const deliverables = {
+        id: "deliverables",
+        status: "pass",
+        checked: 0,
+        total: v2.decision.highlights.length,
+        issues: [],
+      };
+      for (const title of v2.decision.highlights) {
+        const match = report.matches.find((item) => item.title === title);
+        const { resumeBullets, followups } = v2.deliverablesByTitle.get(title);
+        const count = new Set(match.evidence.map(evidenceId)).size;
+        const highlight = `highlight ${JSON.stringify(title)}`;
+        if (count < 2) {
+          const noun = count === 1 ? "citation" : "citations";
+          record(deliverables, severity, `${highlight} has ${count} distinct source ${noun}; at least 2 distinct source citations required (deliverables)`);
+        } else {
+          deliverables.checked += 1;
+        }
+        if (!resumeBullets.length) {
+          record(deliverables, severity, `${highlight} has no resume bullet; the pack promises one per highlight (deliverables)`);
+        }
+        if (!followups.length) {
+          record(deliverables, severity, `${highlight} has no followup tree; the pack promises one per highlight (deliverables)`);
+        }
       }
-      if (!resumeBullets.length) {
-        record(deliverables, "warning", `${highlight} has no resume bullet; the pack promises one per highlight (deliverables)`);
-      }
-      if (!followups.length) {
-        record(deliverables, "warning", `${highlight} has no followup tree; the pack promises one per highlight (deliverables)`);
-      }
+      qualityGates.push(deliverables);
     }
-    qualityGates.push(jdEvidence, deliverables);
   }
 
   return {

@@ -8,20 +8,52 @@
   "ok": true,
   "role": "Java 后端工程师",
   "basis": "仅提供岗位名称，按 Java 后端常见职责生成通用岗位画像作为核对基准，并逐条对照预约样例的源码。",
-  "scope": "预约样例的路由注册函数、写入 SQL 与建表定义。",
-  "revision": "本次检查的是工作区文件。",
+  "scope": "预约样例的路由注册函数、处理器、写入 SQL、建表定义，以及应用挂载（server.mjs）。",
+  "revision": "本次检查的是工作区文件",
   "declaredCoverage": [
     "数据库与数据一致性"
   ],
   "summary": {
     "matches": 1,
-    "citations": 3,
+    "citations": 5,
     "questions": 3,
     "categories": [
       "数据库与数据一致性"
     ],
-    "gaps": 2
+    "gaps": 1
   },
+  "sources": [
+    {
+      "path": "bookings.mjs",
+      "startLine": 2,
+      "endLine": 2,
+      "sha256": "300985d45d54fb5ee9758faa840c75538e5388ad1df77b3d2e49e377f1db72ab"
+    },
+    {
+      "path": "bookings.mjs",
+      "startLine": 3,
+      "endLine": 4,
+      "sha256": "1c5208b3e103ea1170c33839649a94694ff9281d0e79bcd0088126bc7ef5c07b"
+    },
+    {
+      "path": "bookings.mjs",
+      "startLine": 6,
+      "endLine": 7,
+      "sha256": "df55a3f6814f3e865c47d120dbd95ab29274672c9fa6d56e5a4edf070fd21649"
+    },
+    {
+      "path": "server.mjs",
+      "startLine": 8,
+      "endLine": 9,
+      "sha256": "cfa0aefe855ff6ae49e34aa0080a21e7ca9604e8ae6b58735e3c6168137374b5"
+    },
+    {
+      "path": "schema.sql",
+      "startLine": 5,
+      "endLine": 5,
+      "sha256": "58eed48351eb2ffdd6dc009315d07fa9ac2de6320aebdd400afa1b90fac52ca7"
+    }
+  ],
   "quality": {
     "profile": "strict",
     "ok": true,
@@ -29,8 +61,8 @@
       {
         "id": "citations",
         "status": "pass",
-        "checked": 3,
-        "total": 3,
+        "checked": 5,
+        "total": 5,
         "issues": []
       },
       {
@@ -82,13 +114,13 @@
   "artifacts": {
     "markdown": {
       "path": ".project-role-match/<date>-Java-后端工程师.md",
-      "sha256": "01df082b9b090e3cda6d11a02c74be5bea749ab01d92f0e7bbcb0a7a76f417de",
-      "bytes": 9032
+      "sha256": "c420d3038c6f4bb446eaa440202784414b2fb90f7a3badbf20dee43e42753a6a",
+      "bytes": 11567
     },
     "html": {
       "path": ".project-role-match/<date>-Java-后端工程师.html",
-      "sha256": "068d8289333f2670b2d55a6aa8c43d8eb6325f1229d00151d5d58b3b0f798b69",
-      "bytes": 30060
+      "sha256": "f199490e9580ffa0f26e99f0af0121222a6d8272691b25f435b648f60d6f3e8f",
+      "bytes": 39212
     }
   }
 }

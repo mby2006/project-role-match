@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 const root = fileURLToPath(new URL("../", import.meta.url));
 const packageUrl = new URL("../package.json", import.meta.url);
 const versionUrl = new URL("../project-role-match/bin/version.mjs", import.meta.url);
+const skillUrl = new URL("../project-role-match/SKILL.md", import.meta.url);
 const changelogUrl = new URL("../CHANGELOG.md", import.meta.url);
 
 function parseVersion(value) {
@@ -73,6 +74,7 @@ async function readOptional(url) {
 async function restore(originals) {
   await writeFile(packageUrl, originals.package, "utf8");
   await writeFile(versionUrl, originals.version, "utf8");
+  await writeFile(skillUrl, originals.skill, "utf8");
   if (originals.changelog === null) {
     await rm(changelogUrl, { force: true });
   } else {
@@ -96,9 +98,10 @@ async function main() {
   const packageText = await readFile(packageUrl, "utf8");
   const packageJson = JSON.parse(packageText);
   const versionText = await readFile(versionUrl, "utf8");
+  const skillText = await readFile(skillUrl, "utf8");
   const changelog = await readOptional(changelogUrl);
   const target = resolveVersion(packageJson.version, input);
-  const originals = { package: packageText, version: versionText, changelog };
+  const originals = { package: packageText, version: versionText, skill: skillText, changelog };
 
   try {
     await writeFile(
@@ -118,6 +121,15 @@ async function main() {
       ),
       "utf8",
     );
+    const skillVersionPattern = /^version: [^\n]+$/m;
+    if (!skillVersionPattern.test(skillText)) {
+      throw new Error("Could not find frontmatter version in SKILL.md.");
+    }
+    await writeFile(
+      skillUrl,
+      skillText.replace(skillVersionPattern, `version: ${target}`),
+      "utf8",
+    );
     await writeFile(changelogUrl, addChangelogEntry(changelog, target), "utf8");
     execSync("npm test", { cwd: root, stdio: "inherit" });
   } catch (error) {
@@ -128,9 +140,10 @@ async function main() {
   console.log(`\nPrepared v${target}.`);
   console.log("  - package.json");
   console.log("  - project-role-match/bin/version.mjs");
+  console.log("  - project-role-match/SKILL.md (frontmatter version)");
   console.log("  - CHANGELOG.md");
   console.log("\nReview CHANGELOG.md, then:");
-  console.log("  git add package.json project-role-match/bin/version.mjs CHANGELOG.md");
+  console.log("  git add package.json project-role-match/bin/version.mjs project-role-match/SKILL.md CHANGELOG.md");
   console.log(`  git commit -m "chore: release v${target}"`);
   console.log(`  git tag v${target}`);
   console.log("  git push && git push --tags");

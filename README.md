@@ -34,7 +34,7 @@ npx skills add "<本地仓库>/project-role-match" --skill project-role-match --
 
 Skill 本身要求 Node.js 20+；`skills` 安装器当前要求 Node.js 22.20+。可以用 `--agent` 指定工具，也可以重复这个选项安装到多个工具。例如在上述命令后加 `--agent claude-code --agent opencode`。常见取值还有 `cursor`、`github-copilot`、`gemini-cli` 和 `codex`。跨项目使用时加 `--global`。[安装器用法与 Node.js 要求](https://github.com/vercel-labs/skills#install-a-skill) · [工具及安装目录](https://github.com/vercel-labs/skills/blob/main/docs/agents.md)
 
-离线时，把整个内层 `project-role-match` 目录复制到所用工具的项目级 Skill 目录。例如 Claude Code 使用 `.claude/skills/`，Codex 和 OpenCode 可以使用 `.agents/skills/`。复制后可以运行 `node "<已安装的 Skill>/bin/project-role-match.mjs" doctor` 检查文件是否齐全。也可以把 [`llms.txt`](llms.txt) 交给智能体，请它按你指定的工具和安装范围操作。
+离线时，把整个内层 `project-role-match` 目录复制到所用工具的项目级 Skill 目录。例如 Claude Code 使用 `.claude/skills/`，Codex 和 OpenCode 可以使用 `.agents/skills/`。复制后可以运行 `node "<已安装的 Skill>/bin/project-role-match.mjs" doctor` 检查文档与资源文件（SKILL.md、LICENSE、两份 references）是否齐全。`bin/` 下的模块由启动时的 import 加载，缺任何一个都会直接报 `ERR_MODULE_NOT_FOUND`，不会静默通过；所以安装时请复制整个目录，不要只挑文件。也可以把 [`llms.txt`](llms.txt) 交给智能体，请它按你指定的工具和安装范围操作。
 
 ## 本地试跑
 
@@ -47,7 +47,11 @@ npm test
 
 运行后用浏览器打开 `examples/booking/.project-role-match/` 下生成的 `.html`，可以看到带目录、深浅色主题和折叠问答的报告；同目录的 `.receipt.json` 记录本次门禁结果和两个报告文件的 SHA-256。
 
-`check` 与 `write` 使用同样的引用检查和质量门禁。`check` 只返回检查结果，`write` 额外生成同名 `.md`、`.html` 和 `.receipt.json` 并返回三个文件路径，`verify` 用回执复核产物是否被改动。输入字段说明见 [报告输入格式](project-role-match/references/report-input.md)。
+`write` 支持分两步交付。加 `--stage card` 只生成决策卡版：决策卡、岗位逐条对照和待核实，**不下钻**（项目做法、分析、面试讲法、主问题都不渲染，一屏能看完），也**不要求**讲稿、简历 bullet 与追问树，文件名带 `-card` 后缀，门禁为五道（少 `deliverables`）。确认方向和亮点之后，用默认的 `--stage full` 补完整交付物；两份产物并存，可以直接对比。首次分析大项目时，这一步能省掉「为了出全套而反复修讲稿字段」的时间。
+
+`--stage brief` 另出一页**面试速查卡**：项目名/角色/技术栈一行（取自 `project`）、行动建议、每个亮点一句话与 1–2 条**实现层**证据、该亮点的主问题与答法（含「不会时怎么答」）、最多两条可能被追问的问题、整体「答不上来时」的说法、**不要主动展开**（`avoid`）与**被问到要如实说明**（`gaps`）分列、通用画像时的岗位基准警示。主问题与完整版同口径，不因为「速查」就只留问题不留答案。文件名带 `-brief` 后缀，单栏大字号、可打印，完整版 20KB 在候场时翻不动，这一页才是临场会看的。`brief` 也能基于决策卡级数据生成（没有追问时不显示追问清单，主问题照常输出；没填 `project` 时不硬凑项目信息）。
+
+`check` 与 `write` 使用同样的引用检查和质量门禁。`check` 只返回检查结果，`write` 额外生成同名 `.md`、`.html` 和 `.receipt.json` 并返回三个文件路径，`verify` 用回执复核产物是否被改动。**纯聊天交付时用 `check --format markdown` 直接拿报告正文**，不必自己重渲染；**`--include-excerpts`** 让每条引用附带 1–3 行已核对摘录（Markdown 围栏、HTML 折叠），默认关闭——打开后报告内嵌源码，分享前先确认没有凭据。加 `--json-errors` 时，失败信息以 `{"ok":false,"code","field","message"}` 的 JSON 写到 stderr，`field` 直接给出出错的字段路径（如 `matches[0].pitch`），便于程序化修补；不加则是人类可读文本加一行中文指引。输入字段说明见 [报告输入格式](project-role-match/references/report-input.md)。
 
 ## 示例
 
@@ -81,15 +85,25 @@ node project-role-match/bin/project-role-match.mjs write --root examples/booking
 
 `jd.items[]`、`candidate` 三项和交付物字段在门禁与写文件前进行**输入校验**。缺少必填字段时以非零退出码报错并指出字段。`decision.highlights` 中的匹配点必填 `pitch`、`scripts` 和 `scriptRefs`，其他匹配点可省略这三个字段。`scripts` 与 `scriptRefs` 须同时提供或同时省略。`schemaVersion` 本身不写入回执或 `quality`。
 
-**结构约束**要求量化数字挂在带来源与口径的指标条目上，第一人称贡献来自你确认过的条目，匹配度由证据等级四档自动推导（模型不能自填 `status`）。报告在成果型 bullet 下展示量化来源与口径，在引用 `contribution` 的 bullet 下展示原话和来源类型，上传文档无原话时展示确认条目。标为缺口的条目只进「待核实」，不进决策卡或讲稿。未提供真实 JD 时，AI 生成的通用岗位画像会被明确标注来源，并在报告中提示补充 JD 后复核。
+**结构约束**要求量化数字挂在带来源与口径的指标条目上，第一人称贡献来自你确认过的条目，匹配度由证据等级四档自动推导（模型不能自填 `status`）。**每条源码引用必须声明证据层级**（`entry` 入口 / `implementation` 实现 / `integration` 接入 / `runtime` 运行），脚本按层级确定性判定匹配度：`verified` 要求引用里同时有实现和接入或运行证据，`partial` 只要实现，**只读到路由注册或接口定义一行的「已证实」会被直接拒绝**——这是这份报告和普通 AI 报告的分界线。**行动建议**（`decision.action`）是必填项，必须在「现在投 / 先补再投 / 换方向」里选一个并给出可执行的下一步；选「现在投」时至少要有一条必备要求已证实或部分证实，**并且至少一个主打亮点要挂在这样的必备项上**，否则输入校验直接报错——不允许结论和证据打架，也不允许拿加分项当主推。**层标签不是形容词**：`source` 的 bullet 至少一条源码引用，`user-confirmed` 的 bullet 至少一条 `contribution`/`metrics` 引用；`text`、`result` 和讲稿正文里出现 `30%`、`QPS 1200` 这类数字时必须挂指标来源，`kind=behavior` 也一样。第一人称判据覆盖「我参与/优化/完成/维护/协助」等，不只看「我设计」。报告在成果型 bullet 下展示量化来源与口径，在引用 `contribution` 的 bullet 下展示原话和来源类型，上传文档无原话时展示确认条目。标为缺口的条目只进「待核实」，不进决策卡或讲稿。未提供真实 JD 时，AI 生成的通用岗位画像会被明确标注来源，并在报告中提示补充 JD 后复核。
 
-`scriptRefs` 必须包含 `1min`、`3min`、`5min` 三个键，每段至少引用一条源码证据、贡献或指标。使用「我负责」等贡献表述时，该段必须引用 `contribution`。Markdown 和 HTML 均会在每段讲稿下展示「依据」。简历 bullet 的 `text`、`result` 或讲稿正文在归一化空白和大小写后命中 `candidate.avoid`，以及 `layer=source` 的 bullet 填写 `result`，都会在 standard 和 strict 下直接报错。
+`scriptRefs` 必须包含 `1min`、`3min`、`5min` 三个键，每段至少引用一条源码证据、贡献或指标。使用「我负责」等贡献表述时，该段必须引用 `contribution`。Markdown 和 HTML 均会在每段讲稿下展示「依据」。
+
+待核实事项在 v2 里按三档呈现：**现在就该补**（必备项的 `unverified`/`not-implemented`）、**有余力再补**（加分项的同类缺口）、**面试时说明即可**（`gaps` 里的自由文本）。前两档由 `jd.items[]` 的 `priority` + `level` 自动推导，不需要手填级别——所以真正的硬缺口要写进 `jd.items[]`，`gaps` 只放没有对应岗位要求的边界。
+
+岗位要求下钻按 JD 条目 id 组织，每条挂「项目做法 → 执行流程 → 设计取舍 → 适用边界 → 源码证据 → 面试讲法 → 面试追问与答题要点」七项：`matches[].interview` 和 `questions[]` 的答案会跟着下钻一起出现在报告里，而不是只留在输入 JSON。**每条要求的证据块只列它自己的 `evidenceRefs`**，该亮点的其余证据单独标为「该亮点的其他证据」；同一份证据被多条要求引用时，完整下钻只在首次出现处展开，其余条目写「详见 JD-01」并列出本条引用，避免同一段分析刷屏，也避免读者把整个亮点的证据都算到一条要求头上。没被任何要求引用的匹配点会落到「其他匹配点」小节兜底。主问题可补 `whenUnknown` 写「不会时怎么答」，Markdown 与 HTML 都会展示；答案里的通用原理按证据契约标注，不计入本项目证据。
+
+Markdown 报告的**决策卡置顶**（标题下一行只放项目名与版本），岗位基准与检查范围后置，开头给一行目录；JD 下钻用 `###` 条目 + `####` 小标题，层级不再断档。v2 会自动把 git HEAD 与未提交改动数写进「版本」，非 git 仓库则跳过。**5 分钟讲稿支持分段**（`{ opening, implementation, tradeoffs, limits, verification }`：开场/实现/取舍/边界/验证），长稿建议分段练；整段字符串仍兼容。
+
+**简历项目经历（可直接复制）**放在「求职交付物」开头：项目名、角色/时间、技术栈、干净 bullet，来源/口径/原话下沉到折叠的「核查版」，HTML 带一键复制。项目信息来自可选的 `project` 对象（`name`/`kind`/`role`/`period`/`stack`/`repo`），Skill 会从 `package.json`、`pom.xml`、Git remote 自动读取填写，读不到就留空，不编造。
+
+追问树的条目可以带 `trigger`——讲稿里会引出这个追问的原句片段。填了之后，报告会在讲稿对应位置标〔追问N〕、在该档讲稿下列出「可能被追问」清单，追问树里也标出打断点。`trigger` 必须逐字出现在某一档讲稿里，否则输入校验直接报错；不填则追问只留在追问树中。这让讲稿从「背一段独白」变成「知道哪儿会被打断、接哪条答案」。简历 bullet 的 `text`、`result`、讲稿正文、`matches[].interview` 或追问答案在归一化空白和大小写后命中 `candidate.avoid`，以及 `layer=source` 的 bullet 填写 `result`，都会在 standard 和 strict 下直接报错。`finding`（项目做法）不受此限——描述实现时可能需要提到该模块。
 
 v2 在四道通用 gate 之外追加 `jd-evidence` 和 `deliverables`：
 
 - 每条岗位要求必须有结论。`verified` / `partial` 须有源码证据，缺失时在输入校验阶段直接报错。`unverified` / `not-implemented` 须有源码证据或非空的 `note`，两者均缺失时 standard 给警告，strict 报错。
 - 每条主打亮点须有至少 2 处不同位置的源码证据，按 `path:startLine` 去重。证据不足时 standard 给警告，strict 报错。
-- 主打亮点缺少简历 bullet 或追问树时，两种模式均给警告，允许写入。
+- 主打亮点缺少简历 bullet 或追问树时，standard 给警告允许写入，strict 报错。证据只有 1 处不算达标，strict 会拦下。
 
 每次 `write` 都会落盘 `<报告名>.receipt.json`，记录门禁状态、`errors`、`warnings`、统计摘要，以及 Markdown/HTML 的路径、SHA-256 和字节数。v1 记录四道 gate（引用、结构、追问、覆盖），v2 记录六道。下方是 v1 的回执示例，v2 在 `coverage` 之后追加 `jd-evidence` 和 `deliverables`。
 
@@ -127,6 +141,8 @@ node project-role-match/bin/project-role-match.mjs verify --root "<项目根目�
 
 成功时返回两个产物的 `status: "match"`、预期/实际 SHA-256 和字节数；文件缺失、被修改、路径越界或 schema 不匹配时返回非零退出码并列出具体原因。
 
+加上 `--check-sources` 会同时复核**源码是否还和报告对得上**：v2 回执里记录了每条引用的 `path`、行区间和摘录哈希，`verify` 用当前源码重算比对，输出 `sources.ok`、`checked` 和 `stale[]`（`mismatch` 行错位或内容被改、`missing` 文件已删、`outside` 越出项目）。这一项**只报告不阻断**，整体 `ok` 仍为 `true`，因为源码变动通常意味着该重跑报告，而不是报告被篡改。v1 回执不记录引用快照，会返回 `checked: 0` 和一条说明。
+
 两个产物的路径均须以 `.project-role-match/` 开头，解析后的文件也须位于项目根目录的该子目录下。
 
 ## 测试
@@ -161,14 +177,14 @@ npm run release:prepare -- patch   # 或 minor / major / 0.5.0
 
 脚本会检查工作区是否干净，然后：
 
-- 同步更新 `package.json` 和 `project-role-match/bin/version.mjs`
+- 同步更新 `package.json`、`project-role-match/bin/version.mjs` 和内层 `project-role-match/SKILL.md` 的 frontmatter `version`
 - 在 `CHANGELOG.md` 顶部插入一条带日期的版本条目
-- 运行完整测试；失败时自动恢复这三个文件
+- 运行完整测试；失败时自动恢复这四个文件
 
 脚本不会自动提交、打 tag 或推送。检查 CHANGELOG 后，按脚本输出的命令提交、打 tag 并推送：
 
 ```sh
-git add package.json project-role-match/bin/version.mjs CHANGELOG.md
+git add package.json project-role-match/bin/version.mjs project-role-match/SKILL.md CHANGELOG.md
 git commit -m "chore: release v0.5.0"
 git tag v0.5.0
 git push && git push --tags

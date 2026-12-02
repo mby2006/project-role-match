@@ -544,6 +544,38 @@ h1 {
 .status-unverified, .status-not-implemented { background: var(--code-bg); color: var(--muted); }
 .deliverable { margin-top: 22px; }
 .deliverable h3 { margin: 0 0 10px; font-size: 17px; }
+.resume { margin-top: 22px; border-color: var(--accent); }
+.resume h2 { margin: 0; font-size: 18px; }
+.copy-btn {
+  padding: 5px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.copy-btn:hover { border-color: var(--accent); color: var(--accent); }
+.resume-meta { display: flex; flex-wrap: wrap; gap: 6px 28px; margin: 14px 0 0; }
+.resume-meta > div { display: flex; gap: 8px; align-items: baseline; }
+.resume-meta dt { color: var(--muted); font-size: 11px; letter-spacing: .1em; }
+.resume-meta dd { margin: 0; font-size: 14px; }
+.resume-period { color: var(--muted); font-size: 12.5px; }
+.resume-bullets { margin: 14px 0 0; padding-left: 1.2em; }
+.resume-bullets li { margin: 6px 0; }
+.resume-plain { display: none; }
+.audit { margin-top: 14px; }
+.audit summary { cursor: pointer; color: var(--muted); font-size: 12.5px; }
+.audit .bullet-list { margin-top: 10px; }
+.layer {
+  padding: 1px 7px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 11px;
+  letter-spacing: .04em;
+}
 .mini-label {
   display: inline-block;
   margin: 14px 0 4px;
@@ -569,9 +601,48 @@ h1 {
 .script-block summary::before { content: "▸ "; color: var(--accent); }
 .script-block[open] summary::before { content: "▾ "; }
 .script-refs { margin-top: 6px; color: var(--muted); font-size: 12px; }
+.script-seg + .script-seg { margin-top: 10px; }
+.seg-label {
+  display: inline-block;
+  margin-right: 8px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 11px;
+  letter-spacing: .06em;
+  vertical-align: 1px;
+}
+.excerpt { margin-top: 8px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); }
+.excerpt summary { cursor: pointer; font-size: 12.5px; }
+.excerpt pre { margin: 8px 0 0; overflow: auto; }
+.excerpt pre code { display: block; padding: 8px 10px; border-radius: 6px; background: var(--code-bg); font-size: 12.5px; line-height: 1.55; }
 .followup { margin: 6px 0; padding: 10px 14px; border-radius: 8px; background: var(--surface-2); font-size: 13.5px; }
 .followup .parent { color: var(--muted); font-size: 12px; }
 .followup .unknown { margin-top: 6px; color: var(--warn); }
+.qa-hint { margin: 0 0 10px; color: var(--muted); font-size: 12.5px; line-height: 1.6; }
+.qa-answer .unknown { margin-top: 8px; color: var(--warn); font-size: 13px; }
+.break-point { background: var(--accent-soft); border-radius: 2px; padding: 0 1px; }
+.break-point sup { margin-left: 2px; color: var(--accent); font-size: 10px; font-weight: 700; }
+.break-list { margin-top: 8px; padding: 8px 12px; border-radius: 6px; background: var(--accent-soft); font-size: 12.5px; }
+.break-list b { color: var(--accent); margin-right: 4px; }
+.break-hint { margin-top: 6px; color: var(--muted); font-size: 12px; }
+.break-note { margin-top: 6px; color: var(--accent); font-size: 12px; }
+.gaps h3 { margin: 20px 0 8px; font-size: 14px; letter-spacing: .02em; }
+.gaps h3:first-of-type { margin-top: 4px; }
+.gaps .gap-must { color: var(--warn); }
+.gaps .gap-plus, .gaps .gap-free { color: var(--muted); }
+.action-card { margin: 0 0 16px; padding: 14px 16px; border-radius: 10px; border-left: 4px solid var(--accent); background: var(--surface-2); }
+.action-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; }
+.action-tag { font-weight: 700; color: var(--accent); }
+.action-horizon { color: var(--muted); font-size: 12px; }
+.action-summary { margin: 8px 0 0; }
+.action-step { margin: 6px 0 0; font-size: 13.5px; }
+.action-step b { margin-right: 6px; color: var(--accent); }
+.action-improve { border-left-color: var(--warn); }
+.action-improve .action-tag, .action-improve .action-step b { color: var(--warn); }
+.action-switch { border-left: 4px dashed var(--warn); }
+.action-switch .action-tag, .action-switch .action-step b { color: var(--warn); }
 @media (min-width: 1180px) {
   .decision-grid { grid-template-columns: 1fr 1fr; gap: 20px 32px; }
   .decision-grid > div:last-child { grid-column: 1 / -1; }
@@ -614,17 +685,22 @@ h1 {
 <header class="hero">
 <p class="eyebrow">证据化面试作战包</p>
 <h1>Java 后端工程师</h1>
-<p class="hero-sub">决策卡 · 岗位逐条对照 · 可直接使用的简历与讲稿</p>
+<p class="hero-sub">预约样例 bookings（课程项目） · 本次检查的是工作区文件</p>
 </header>
 <section class="card decision-card" id="decision">
-<div class="overview-head"><h2>30 秒决策卡</h2></div>
-<p class="baseline-notice">⚠ Java 后端通用岗位画像（AI 生成，非用户提供的 JD，待核对）。本分析基于 AI 依据岗位名称生成的通用岗位画像，并非用户提供的真实 JD，建议补充 JD 后复核。</p>
+<div class="overview-head"><h2>30 秒决策卡</h2><div class="stats"><span>定位：校招</span><span>必备 2/2 有证据 · 加分 0/1 有证据</span></div></div>
+<p class="baseline-notice">⚠ 本分析基于 AI 依据岗位名称生成的通用岗位画像，并非用户提供的真实 JD，建议补充 JD 后复核。</p>
+<div class="action-card action-apply">
+<div class="action-head"><span class="action-tag">现在可以投</span></div>
+<p class="action-summary">现在可以投初级后端岗，但别把高并发当卖点。</p>
+<p class="action-step"><b>下一步</b><p>面试时把高并发说成「未压测、按待核实处理」，主打数据库约束这条有源码证据的点。</p></p>
+</div>
 <dl class="decision-grid">
 <div><dt>匹配结论</dt><dd><p>与 Java 后端通用岗位画像的部分要求匹配：接口设计与数据库一致性有源码证据；高并发写入缺少证据，需补充。</p></dd></div>
-<div><dt>主打亮点</dt><dd><ul class="highlight-list"><li><strong>防止重复预约</strong> — 用数据库组合唯一约束把重复预约判断收敛到存储层，保证同一用户同一时段只有一条记录。</li></ul></dd></div>
+<div><dt>主打亮点</dt><dd><ul class="highlight-list"><li><strong>防止重复预约</strong></li></ul></dd></div>
 <div><dt>一句话介绍</dt><dd><p>这个项目用数据库组合唯一约束加冲突更新分支，把重复预约的判断收敛到存储层，保证同一用户同一时段只有一条记录。</p></dd></div>
 <div><dt>适合岗位</dt><dd><p>初级 Java 后端、后端开发实习/校招岗位，偏 CRUD 与数据一致性方向。</p></dd></div>
-<div><dt>不要讲的点</dt><dd><ul class="highlight-list"><li>尚未上线的支付模块</li><li>样例只有路由注册函数与数据库定义，应用启动接入和并发运行结果有待验证。</li><li>高并发写入缺少压测记录，通用画像中的这项要求未证实。</li></ul></dd></div>
+<div><dt>不要主动展开</dt><dd><ul class="highlight-list"><li>尚未上线的支付模块</li></ul></dd></div>
 </dl>
 </section>
 <section class="card" id="jd-matrix" style="margin-top:24px">
@@ -633,52 +709,114 @@ h1 {
 <div class="jd-table-wrap"><table class="jd-table">
 <colgroup><col class="c-id"><col class="c-req"><col class="c-pri"><col class="c-status"><col class="c-ref"></colgroup>
 <thead><tr><th>编号</th><th>要求</th><th>优先级</th><th>匹配度</th><th>证据引用</th></tr></thead>
-<tbody><tr><td><code>JD-01</code></td><td class="c-req">具备接口设计与请求处理能力</td><td><span class="pri">必备</span></td><td><span class="status status-verified">已证实</span></td><td><span class="ref-list"><code>bookings.mjs:2</code></span></td></tr>
-<tr><td><code>JD-02</code></td><td class="c-req">掌握数据库约束与数据一致性</td><td><span class="pri">必备</span></td><td><span class="status status-verified">已证实</span></td><td><span class="ref-list"><code>schema.sql:5</code><code>bookings.mjs:6</code></span></td></tr>
+<tbody><tr><td><code>JD-01</code></td><td class="c-req">具备接口设计与请求处理能力</td><td><span class="pri">必备</span></td><td><span class="status status-verified">已证实</span></td><td><span class="ref-list"><code>bookings.mjs:2</code><code>bookings.mjs:3</code><code>server.mjs:8</code></span></td></tr>
+<tr><td><code>JD-02</code></td><td class="c-req">掌握数据库约束与数据一致性</td><td><span class="pri">必备</span></td><td><span class="status status-partial">部分证实</span></td><td><span class="ref-list"><code>schema.sql:5</code><code>bookings.mjs:6</code></span></td></tr>
 <tr><td><code>JD-03</code></td><td class="c-req">具备高并发写入与压测经验</td><td><span class="pri pri-bonus">加分</span></td><td><span class="status status-unverified">未证实</span></td><td>—</td></tr></tbody>
 </table></div>
 </section>
 <h2 class="details-heading">岗位要求下钻（证据分析）</h2>
 <article class="card match" id="jd-JD-01">
 <div class="match-head"><span class="match-index">JD-01</span><div><span class="badge status-verified">已证实</span><h2>具备接口设计与请求处理能力</h2></div></div>
-<p class="requirement"><span class="label">优先级</span>必备　<span class="label">说明</span>样例用路由注册函数暴露了一个预约接口。</p>
-<div class="block"><h3>证据来源：防止重复预约</h3><ul class="evidence"><li><a href="../bookings.mjs"><code>bookings.mjs</code></a><span class="lines">第 2 行</span></li>
-<li><a href="../bookings.mjs"><code>bookings.mjs</code></a><span class="lines">第 6–7 行</span></li>
-<li><a href="../schema.sql"><code>schema.sql</code></a><span class="lines">第 5 行</span></li></ul></div>
+<p class="requirement"><span class="label">优先级</span>必备　<span class="label">说明</span>路由注册、处理器取参与写库都读到，server.mjs 把该路由挂到 /api。</p>
+<div class="block"><h3>证据来源：防止重复预约</h3><ul class="evidence"><li><a href="../bookings.mjs"><code>bookings.mjs</code></a><span class="lines">第 2 行</span><span class="layer">入口</span></li>
+<li><a href="../bookings.mjs"><code>bookings.mjs</code></a><span class="lines">第 3–4 行</span><span class="layer">实现</span></li>
+<li><a href="../server.mjs"><code>server.mjs</code></a><span class="lines">第 8–9 行</span><span class="layer">接入</span></li></ul></div>
+<div class="block"><h3>该亮点的其他证据</h3><ul class="evidence"><li><a href="../bookings.mjs"><code>bookings.mjs</code></a><span class="lines">第 6–7 行</span><span class="layer">实现</span></li>
+<li><a href="../schema.sql"><code>schema.sql</code></a><span class="lines">第 5 行</span><span class="layer">实现</span></li></ul></div>
 <div class="block"><h3>项目做法</h3><p>样例在路由注册函数中定义预约接口。写入时以用户和时段为组合键，冲突时走更新分支并返回预约 ID。</p></div><div class="block"><h3>执行流程</h3><p>注册函数定义 POST /bookings。处理器从请求体取出用户和时段 ID，提交给数据库。写入成功返回新 ID；命中组合唯一约束时更新冲突行并返回已有 ID，最后把数据库返回值作为 JSON 发出。</p></div>
 <div class="block"><h3>设计取舍</h3><p>把重复判断放在数据库，使不同请求处理器共享同一条约束。DO UPDATE 可以用 RETURNING 取已有 ID，但冲突时走更新路径，需要考虑写放大与触发器副作用。</p></div>
 <div class="block"><h3>适用边界</h3><p>约束只覆盖同一用户和同一时段，无法证明一个时段只能被一人预约。样例也没有并发压测结果或数据库异常到 HTTP 状态码的映射。</p></div>
+<div class="block"><h3>面试讲法</h3><p>可以讲同一用户重试预约同一时段时，唯一约束怎样阻止第二条记录，以及 SQL 怎样返回预约 ID。</p></div>
+<div class="block"><h3>面试追问与答题要点</h3><p class="qa-hint">主问题通常是面试官最先问的。答案先讲本项目源码能证实的行为，再讲通用原理；标注为「通用原理」的部分不计入本项目证据，也不写进简历。</p>
+<details class="qa">
+<summary><span class="q-index">Q1</span><span class="q-text">为什么不先查有没有预约，再决定要不要插入？</span></summary>
+<div class="qa-answer"><p>两个请求可能同时查不到记录然后都发起写入。样例在数据库用 UNIQUE (user_id, slot_id) 保证组合键唯一，并用 ON CONFLICT 定义冲突时的行为。</p><div class="unknown">不会时：这份样例里我只读到建表定义和写入语句，没有跑过并发。能讲清的是：先查后插在并发下拦不住重复，所以约束要放在数据库层。</div></div>
+</details>
+<details class="qa">
+<summary><span class="q-index">Q2</span><span class="q-text">为什么用 DO UPDATE，改成 DO NOTHING 会怎样？</span></summary>
+<div class="qa-answer"><p>这里要在一条语句里返回预约 ID。DO NOTHING 跳过冲突行，RETURNING 不会返回该行 ID；DO UPDATE 可以返回已有 ID，代价是冲突时走更新路径。</p><div class="unknown">不会时：如果记不清两种写法的差别，就说清目标是「一条语句写完并拿回 ID」，再说明 DO NOTHING 拿不到冲突行。</div></div>
+</details>
+<details class="qa">
+<summary><span class="q-index">Q3</span><span class="q-text">如何验证重复请求的行为？</span></summary>
+<div class="qa-answer"><p>在使用该建表定义的数据库上，同时提交多次相同用户和时段的请求，断言最终只有一行且成功响应的 ID 一致。再用两个不同用户请求同一时段，核实组合键允许这两条记录。</p></div>
+</details></div>
 </article>
 <article class="card match" id="jd-JD-02">
-<div class="match-head"><span class="match-index">JD-02</span><div><span class="badge status-verified">已证实</span><h2>掌握数据库约束与数据一致性</h2></div></div>
-<p class="requirement"><span class="label">优先级</span>必备　<span class="label">说明</span>组合唯一约束加冲突更新分支。</p>
-<div class="block"><h3>证据来源：防止重复预约</h3><ul class="evidence"><li><a href="../bookings.mjs"><code>bookings.mjs</code></a><span class="lines">第 2 行</span></li>
-<li><a href="../bookings.mjs"><code>bookings.mjs</code></a><span class="lines">第 6–7 行</span></li>
-<li><a href="../schema.sql"><code>schema.sql</code></a><span class="lines">第 5 行</span></li></ul></div>
-<div class="block"><h3>项目做法</h3><p>样例在路由注册函数中定义预约接口。写入时以用户和时段为组合键，冲突时走更新分支并返回预约 ID。</p></div><div class="block"><h3>执行流程</h3><p>注册函数定义 POST /bookings。处理器从请求体取出用户和时段 ID，提交给数据库。写入成功返回新 ID；命中组合唯一约束时更新冲突行并返回已有 ID，最后把数据库返回值作为 JSON 发出。</p></div>
-<div class="block"><h3>设计取舍</h3><p>把重复判断放在数据库，使不同请求处理器共享同一条约束。DO UPDATE 可以用 RETURNING 取已有 ID，但冲突时走更新路径，需要考虑写放大与触发器副作用。</p></div>
-<div class="block"><h3>适用边界</h3><p>约束只覆盖同一用户和同一时段，无法证明一个时段只能被一人预约。样例也没有并发压测结果或数据库异常到 HTTP 状态码的映射。</p></div>
+<div class="match-head"><span class="match-index">JD-02</span><div><span class="badge status-partial">部分证实</span><h2>掌握数据库约束与数据一致性</h2></div></div>
+<p class="requirement"><span class="label">优先级</span>必备　<span class="label">说明</span>建表定义与 ON CONFLICT 写入语句都在，但样例没有迁移脚本或数据库实例记录，无法证明该约束已在目标库生效。</p>
+<div class="block"><h3>证据来源</h3><p>详见 <a href="#jd-JD-01">JD-01</a>「防止重复预约」（同一份证据只在首次出现处展开）；本条引用：<code>schema.sql:5</code>、<code>bookings.mjs:6</code></p></div>
 </article>
 <article class="card match" id="jd-JD-03">
 <div class="match-head"><span class="match-index">JD-03</span><div><span class="badge status-unverified">未证实</span><h2>具备高并发写入与压测经验</h2></div></div>
 <p class="requirement"><span class="label">优先级</span>加分　<span class="label">说明</span>样例未包含并发压测记录或基准数据。</p>
 <div class="block"><h3>证据来源</h3><p class="empty">无命中证据，见待核实事项。</p></div>
 </article>
+
 <h2 class="details-heading" id="deliverables">求职交付物</h2>
+<section class="card resume" id="resume">
+<div class="overview-head"><h2>简历项目经历（可直接复制）</h2><button class="copy-btn" type="button" data-copy="resume-plain">复制</button></div>
+<dl class="resume-meta"><div><dt>项目</dt><dd>预约样例 bookings（课程项目）</dd></div><div><dt>角色</dt><dd>后端开发（独立完成）　<span class="resume-period">2026.03–2026.06</span></dd></div><div><dt>技术栈</dt><dd>Node.js、Express、PostgreSQL</dd></div><div><dt>仓库</dt><dd><code>git@github.com:example/bookings.git</code></dd></div></dl>
+<ul class="resume-bullets"><li>通过数据库组合唯一约束与冲突更新分支处理重复预约，将幂等判断收敛到存储层。</li><li>编写预约表唯一约束迁移脚本，将重复预约从 3 次/日降到 0。</li></ul>
+<pre id="resume-plain" class="resume-plain" hidden>项目：预约样例 bookings（课程项目）
+后端开发（独立完成）｜时间：2026.03–2026.06
+技术栈：Node.js、Express、PostgreSQL
+仓库：git@github.com:example/bookings.git
+
+- 通过数据库组合唯一约束与冲突更新分支处理重复预约，将幂等判断收敛到存储层。
+- 编写预约表唯一约束迁移脚本，将重复预约从 3 次/日降到 0。</pre>
+<details class="audit"><summary>核查版：来源与口径（不要粘进简历）</summary>
+<ul class="bullet-list"><li><p>通过数据库组合唯一约束与冲突更新分支处理重复预约，将幂等判断收敛到存储层。</p><div class="provenance"><div>依据：schema.sql:5、bookings.mjs:6</div></div><span class="bullet-meta">源码可证 · 行为型</span></li><li><p>编写预约表唯一约束迁移脚本，将重复预约从 3 次/日降到 0。</p><br><span class="bullet-meta">量化结果：重复预约从 3 次/日降到 0</span><div class="provenance"><div>量化来源（重复预约数）：3 次/日降到 0 ｜ 来源：自报 ｜ 口径：本地测试环境，改造前后各一周的人工统计</div><div>已确认原话：「那个唯一约束Migration是我自己写的」（对话）</div><div>依据：contrib-1、schema.sql:5</div></div><span class="bullet-meta">用户确认 · 成果型</span></li></ul>
+</details>
+<script>
+(() => {
+  const button = document.querySelector('[data-copy="resume-plain"]');
+  const source = document.getElementById("resume-plain");
+  if (!button || !source) return;
+  const done = () => {
+    button.textContent = "已复制";
+    setTimeout(() => { button.textContent = "复制"; }, 1600);
+  };
+  const fallback = (text) => {
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.setAttribute("readonly", "");
+    area.style.position = "fixed";
+    area.style.opacity = "0";
+    document.body.appendChild(area);
+    area.select();
+    try { document.execCommand("copy"); done(); } catch { button.textContent = "请手动选中"; }
+    area.remove();
+  };
+  button.addEventListener("click", () => {
+    const text = source.textContent;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done, () => fallback(text));
+    } else {
+      fallback(text);
+    }
+  });
+})();
+</script>
+</section>
 <article class="card deliverable" id="deliverable-1">
 <h3>1. 防止重复预约</h3>
-<span class="mini-label">简历 bullet</span><ul class="bullet-list"><li><p>通过数据库组合唯一约束与冲突更新分支处理重复预约，将幂等判断收敛到存储层。</p><br><span class="bullet-meta">源码可证 · 行为型</span></li><li><p>编写预约表唯一约束迁移脚本，将重复预约从 3 次/日降到 0。</p><br><span class="bullet-meta">量化结果：重复预约从 3 次/日降到 0</span><div class="provenance"><div>量化来源（重复预约数）：3 次/日降到 0 ｜ 来源：自报 ｜ 口径：本地测试环境，改造前后各一周的人工统计</div><div>已确认原话：「那个唯一约束Migration是我自己写的」（对话）</div></div><span class="bullet-meta">用户确认 · 成果型</span></li></ul>
 <span class="mini-label">分时长讲稿</span><div class="script-tabs">
 <details class="script-block"><summary>1 分钟</summary><div><p>这个项目的预约写入用数据库组合唯一约束处理重复预约：接口收到用户和时段后直接写入，命中唯一约束就更新已有记录并返回它的 ID。这样不用先查再插，并发下也不会产生两条重复记录。</p></div><div class="script-refs">依据：<code>bookings.mjs:2</code>、<code>bookings.mjs:6</code>、<code>schema.sql:5</code></div></details>
 <details class="script-block"><summary>3 分钟</summary><div><p>预约模块对外暴露一个 POST 接口。请求进来后从请求体取出用户 ID 和时段 ID，直接用一条带 ON CONFLICT 的 INSERT 写入数据库。唯一约束是用户和时段的组合，所以同一用户重复预约同一时段会命中冲突，走 DO UPDATE 分支并用 RETURNING 拿回已有记录的 ID。这里用 DO UPDATE 而不是 DO NOTHING，是因为需要在一条语句里返回 ID。取舍是冲突时也会走一次更新路径，要考虑写放大。边界是它只保证同一用户同一时段不重复，不保证一个时段只能被一个人预约，这块样例里也没有并发压测数据。</p></div><div class="script-refs">依据：<code>bookings.mjs:2</code>、<code>bookings.mjs:6</code>、<code>schema.sql:5</code></div></details>
-<details class="script-block"><summary>5 分钟</summary><div><p>从业务问题讲起：用户可能因为网络重试对同一时段提交多次预约，需要在存储层兜底。项目里路由注册函数暴露 POST /bookings，处理器从请求体拿到 userId 和 slotId，用参数化 SQL 写入。建表时定义了 UNIQUE (user_id, slot_id)，写入语句用 ON CONFLICT DO UPDATE SET 配合 RETURNING id，保证冲突时仍能返回记录 ID。设计上把幂等判断放在数据库，好处是多个请求处理器共享同一条约束，不需要各自实现分布式锁。为什么不用先查再插：查询和写入之间存在竞态，两个请求可能都查不到再都写入；唯一约束是数据库层面最后一道保证。为什么用 DO UPDATE 而不是 DO NOTHING：DO NOTHING 跳过冲突行，RETURNING 拿不到该行 ID。取舍与边界：冲突更新仍有写放大和触发器副作用的风险；约束只覆盖用户与时段组合，一个时段多人预约不在保证范围内；样例没有并发压测和异常到状态码的映射，这些属于待核实。验证方法是并发提交相同用户和时段，断言最终只有一行且返回 ID 一致。</p></div><div class="script-refs">依据：<code>bookings.mjs:2</code>、<code>bookings.mjs:6</code>、<code>schema.sql:5</code></div></details>
+<details class="script-block"><summary>5 分钟</summary><div><div class="script-seg"><span class="seg-label">开场</span><p>从业务问题讲起：用户可能因为网络重试对同一时段提交多次预约，需要在存储层兜底。</p></div><div class="script-seg"><span class="seg-label">实现</span><p>项目里路由注册函数暴露 POST /bookings，处理器从请求体拿到 userId 和 slotId，用参数化 SQL 写入。建表时定义了 UNIQUE (user_id, slot_id)，写入语句用 ON CONFLICT DO UPDATE SET 配合 RETURNING id，保证冲突时仍能返回记录 ID。</p></div><div class="script-seg"><span class="seg-label">取舍</span><p>设计上把幂等判断放在数据库，好处是多个请求处理器共享同一条约束，<mark class="break-point" title="可能被追问：如果唯一约束改成数据库之外的分布式锁，会有什么不同？">不需要各自实现分布式锁<sup>1</sup></mark>。为什么不用先查再插：查询和写入之间存在竞态，两个请求可能都查不到再都写入；唯一约束是数据库层面最后一道保证。为什么用 DO UPDATE 而不是 DO NOTHING：DO NOTHING 跳过冲突行，RETURNING 拿不到该行 ID。</p></div><div class="script-seg"><span class="seg-label">边界</span><p>取舍与边界：冲突更新仍有写放大和触发器副作用的风险；约束只覆盖用户与时段组合，一个时段多人预约不在保证范围内；样例没有并发压测和异常到状态码的映射，这些属于待核实。</p></div><div class="script-seg"><span class="seg-label">验证</span><p><mark class="break-point" title="可能被追问：压测时怎么判断有没有产生重复记录？">验证方法是并发提交相同用户和时段<sup>2</sup></mark>，断言最终只有一行且返回 ID 一致。</p></div></div><div class="break-list"><div><b>〔1〕</b>可能被追问：如果唯一约束改成数据库之外的分布式锁，会有什么不同？</div><div><b>〔2〕</b>可能被追问：压测时怎么判断有没有产生重复记录？</div></div>
+<div class="break-hint">讲稿里带〔n〕的句子就是这些点。</div><div class="script-refs">依据：<code>bookings.mjs:2</code>、<code>bookings.mjs:6</code>、<code>schema.sql:5</code></div></details>
 </div>
-<span class="mini-label">追问树</span><div class="followup"><div class="parent">承接：为什么不先查有没有预约，再决定要不要插入？</div><div>追问：如果唯一约束改成数据库之外的分布式锁，会有什么不同？</div><div>答：<p>分布式锁把幂等判断移到应用层之外，需要额外的锁服务与失效处理；唯一约束依赖数据库事务，实现更简单但与存储耦合。本项目源码里用的是唯一约束。（通用原理：锁与约束是两类幂等手段。）</p></div><div class="unknown">不会时：这块我没有实际做过分布式锁，能讲清楚的是本项目为什么选唯一约束，边界是它只覆盖组合键。</div></div><div class="followup"><div class="parent">承接：如何验证重复请求的行为？</div><div>追问：压测时怎么判断有没有产生重复记录？</div><div>答：<p>并发提交相同用户与时段后，直接查表断言行数与返回 ID 是否唯一。样例没有压测脚本，这部分按通用验证思路回答。</p></div><div class="unknown">不会时：样例没有压测记录，我会说明这是待核实项，并讲清理论上应如何验证。</div></div>
-<span class="mini-label">证据</span><ul class="evidence"><li><a href="../bookings.mjs"><code>bookings.mjs</code></a><span class="lines">第 2 行</span></li>
-<li><a href="../bookings.mjs"><code>bookings.mjs</code></a><span class="lines">第 6–7 行</span></li>
-<li><a href="../schema.sql"><code>schema.sql</code></a><span class="lines">第 5 行</span></li></ul>
+<span class="mini-label">追问树</span><div class="followup"><div class="parent">〔1〕承接：为什么不先查有没有预约，再决定要不要插入？</div><div>追问：如果唯一约束改成数据库之外的分布式锁，会有什么不同？</div><div>答：<p>分布式锁把幂等判断移到应用层之外，需要额外的锁服务与失效处理；唯一约束依赖数据库事务，实现更简单但与存储耦合。本项目源码里用的是唯一约束。（通用原理：锁与约束是两类幂等手段。）</p></div><div class="break-note">打断点：不需要各自实现分布式锁</div><div class="unknown">不会时：这块我没有实际做过分布式锁，能讲清楚的是本项目为什么选唯一约束，边界是它只覆盖组合键。</div></div><div class="followup"><div class="parent">〔2〕承接：如何验证重复请求的行为？</div><div>追问：压测时怎么判断有没有产生重复记录？</div><div>答：<p>并发提交相同用户与时段后，直接查表断言行数与返回 ID 是否唯一。样例没有压测脚本，这部分按通用验证思路回答。</p></div><div class="break-note">打断点：验证方法是并发提交相同用户和时段</div><div class="unknown">不会时：样例没有压测记录，我会说明这是待核实项，并讲清理论上应如何验证。</div></div>
+<span class="mini-label">证据</span><ul class="evidence"><li><a href="../bookings.mjs"><code>bookings.mjs</code></a><span class="lines">第 2 行</span><span class="layer">入口</span></li>
+<li><a href="../bookings.mjs"><code>bookings.mjs</code></a><span class="lines">第 3–4 行</span><span class="layer">实现</span></li>
+<li><a href="../bookings.mjs"><code>bookings.mjs</code></a><span class="lines">第 6–7 行</span><span class="layer">实现</span></li>
+<li><a href="../server.mjs"><code>server.mjs</code></a><span class="lines">第 8–9 行</span><span class="layer">接入</span></li>
+<li><a href="../schema.sql"><code>schema.sql</code></a><span class="lines">第 5 行</span><span class="layer">实现</span></li></ul>
 </article>
-<section class="gaps" id="gaps"><h2>待核实事项</h2><ul><li><p>样例只有路由注册函数与数据库定义，应用启动接入和并发运行结果有待验证。</p></li><li><p>高并发写入缺少压测记录，通用画像中的这项要求未证实。</p></li><li>岗位要求 <code>JD-03</code>（具备高并发写入与压测经验）：未证实，面试时如实说明边界，不宣称已实现。</li></ul></section>
+<section class="gaps" id="gaps"><h2>待核实事项</h2><h3 class="gap-plus">有余力再补（加分项还没有证据）</h3>
+<ul><li><strong>JD-03　具备高并发写入与压测经验</strong>：未证实。补上证据前，面试时按「未验证」说明，不宣称已实现。</li></ul>
+<h3 class="gap-free">面试时说明即可（主动披露的边界）</h3>
+<ul><li><p>样例只有路由挂载与数据库定义，应用启动（listen）和并发运行结果仍未验证。</p></li></ul></section>
 <footer class="footer">由 project-role-match 生成 · 源码链接相对于本报告所在目录</footer>
 </main>
 </div>

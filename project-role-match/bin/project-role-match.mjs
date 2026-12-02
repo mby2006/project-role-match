@@ -2,9 +2,12 @@
 
 import { readFileSync } from "node:fs";
 import { lstat, mkdir, open, readFile, realpath, stat, unlink } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { execFile } from "node:child_process";
 import { isAbsolute, join, relative, sep } from "node:path";
-import { parseArgs } from "node:util";
-import { renderReportHtml, renderReportHtmlV2 } from "./report-html.mjs";
+import { parseArgs, promisify } from "node:util";
+import { renderReportHtml, renderReportHtmlBrief, renderReportHtmlV2 } from "./report-html.mjs";
+import { evidenceId } from "./report-evidence.mjs";
 import { evaluateReportQuality } from "./report-quality.mjs";
 import { buildReceipt, verifyReceipt } from "./report-receipt.mjs";
 import { buildV2Data, validateV2Input } from "./report-v2.mjs";
@@ -12,13 +15,32 @@ import { fallbackToolVersion } from "./version.mjs";
 
 const reportDirectory = ".project-role-match";
 const excludedDirectories = new Set([reportDirectory, ".git"]);
+let jsonErrorsEnabled = false;
+const execFileAsync = promisify(execFile);
+
+// revision 是自由文本，容易写成「本次检查的是工作区文件」这种没信息量的内容。
+// v2 自动补上 HEAD 和未提交改动数；不是 git 仓库时静默跳过，不影响离线使用。
+async function detectGitRevision(root) {
+  try {
+    const [head, status] = await Promise.all([
+      execFileAsync("git", ["-C", root, "rev-parse", "--short", "HEAD"], { timeout: 3000 }),
+      execFileAsync("git", ["-C", root, "status", "--porcelain"], { timeout: 3000 }),
+    ]);
+    const commit = head.stdout.trim();
+    if (!commit) return null;
+    const dirty = status.stdout.split("\n").filter(Boolean).length;
+    return `${commit}${dirty ? `（${dirty} 处未提交改动）` : ""}`;
+  } catch {
+    return null;
+  }
+}
 
 const usage = `Usage:
   node project-role-match.mjs --version | -v
   node project-role-match.mjs doctor
-  node project-role-match.mjs check --root <project-root> --input <report.json|-> [--quality standard|strict]
-  node project-role-match.mjs write --root <project-root> --input <report.json|-> [--quality standard|strict]
-  node project-role-match.mjs verify --root <project-root> --receipt <receipt.json|->`;
+  node project-role-match.mjs check --root <project-root> --input <report.json|-> [--quality standard|strict] [--format json|markdown] [--include-excerpts] [--json-errors]
+  node project-role-match.mjs write --root <project-root> --input <report.json|-> [--quality standard|strict] [--stage card|full|brief] [--include-excerpts] [--json-errors]
+  node project-role-match.mjs verify --root <project-root> --receipt <receipt.json|-> [--check-sources]`;
 
 function requiredText(value, name, { singleLine = false } = {}) {
   if (typeof value !== "string" || !value.trim() || (singleLine && /[\r\n]/.test(value))) {
@@ -76,7 +98,10 @@ async function verifyCitation(citation, root, sources) {
   const href = path.split("/").map((part) =>
     encodeURIComponent(part).replaceAll("(", "%28").replaceAll(")", "%29")
   ).join("/");
-  return { path, href, startLine, endLine };
+  // 记录摘录内容的哈希，供 verify --check-sources 检测源码后续变更；同时保留摘录原文，
+  // 供 --include-excerpts 渲染（已逐行核对，不必二次读盘）。
+  const excerptSha256 = createHash("sha256").update(normalizeLines(excerpt)).digest("hex");
+  return { path, href, startLine, endLine, excerptSha256, excerpt: normalizeLines(excerpt) };
 }
 
 function citationLine(citation) {
@@ -132,24 +157,107 @@ function renderMarkdown(report) {
 // v1 code above is left byte-for-byte intact so the nine frozen goldens hold.
 // ---------------------------------------------------------------------------
 
-function renderMarkdownV2(report, v2) {
-  const citationByTitle = new Map(report.matches.map((match) => [
-    match.title,
-    match.evidence.map((citation) => {
-      const label = citation.path.replaceAll("[", "\\[").replaceAll("]", "\\]");
-      return `- [${label}](../${citation.href})（${citationLine(citation)}）`;
-    }),
-  ]));
+// 在讲稿原句后插入〔追问N〕，把“背稿”变成“知道哪里会被打断”。
+function markScriptBreaks(text, followups) {
+  let marked = text;
+  followups.forEach((followup, index) => {
+    if (!followup?.trigger) return;
+    const position = marked.indexOf(followup.trigger);
+    if (position === -1) return;
+    const end = position + followup.trigger.length;
+    marked = `${marked.slice(0, end)}〔追问${index + 1}〕${marked.slice(end)}`;
+  });
+  return marked;
+}
+
+// 证据层级只影响「已证实」的判断依据，渲染时也让读者看见这条引用证明了什么。
+const evidenceLayerLabels = {
+  entry: "入口",
+  implementation: "实现",
+  integration: "接入",
+  runtime: "运行",
+};
+
+function formatCitationLines(citations) {
+  return citations.map((citation) => {
+    const label = citation.path.replaceAll("[", "\\[").replaceAll("]", "\\]");
+    const layer = citation.layer ? ` · ${evidenceLayerLabels[citation.layer] ?? citation.layer}` : "";
+    return `- [${label}](../${citation.href})（${citationLine(citation)}）${layer}`;
+  }).join("\n");
+}
+
+// 主问题通常是面试官最先问的三道；答案按证据契约先讲源码行为、后讲通用原理。
+function renderMainQuestions(questions) {
+  const note = "> 主问题通常是面试官最先问的。答案先讲本项目源码能证实的行为，再讲通用原理；标注为「通用原理」的部分不计入本项目证据，也不写进简历。";
+  const items = questions.map((entry, index) => {
+    const parts = [`**${index + 1}. ${entry.question}**`, entry.answer];
+    if (entry.whenUnknown) parts.push(`不会时：${entry.whenUnknown}`);
+    return parts.join("\n\n");
+  });
+  return [note, ...items].join("\n\n");
+}
+
+// 5 分钟讲稿可按「开场/实现/取舍/边界/验证」分段，便于逐段练；也兼容整段字符串。
+const scriptSegmentLabels = {
+  opening: "开场",
+  implementation: "实现",
+  tradeoffs: "取舍",
+  limits: "边界",
+  verification: "验证",
+};
+const scriptSegmentKeys = Object.keys(scriptSegmentLabels);
+
+function isSegmentObject(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+// 把一档讲稿摊平成纯文本列表，供打断点匹配、第一人称校验和整体计数使用。
+function scriptTextsOf(value) {
+  return isSegmentObject(value)
+    ? scriptSegmentKeys.map((key) => value[key]).filter((text) => typeof text === "string")
+    : [value];
+}
+
+const fenceLanguages = {
+  js: "js", mjs: "js", cjs: "js", jsx: "jsx", ts: "ts", tsx: "tsx",
+  py: "py", java: "java", kt: "kotlin", go: "go", rs: "rust",
+  sql: "sql", sh: "sh", bash: "sh", yml: "yaml", yaml: "yaml", json: "json",
+};
+
+function fenceLanguage(path) {
+  const extension = path.split(".").pop()?.toLowerCase() ?? "";
+  return fenceLanguages[extension] ?? "";
+}
+
+// 摘录已经逐行核对过，这里只截前 3 行，避免报告被大段代码撑开。
+function excerptLines(citation, max = 3) {
+  const lines = citation.excerpt.split("\n");
+  return lines.length > max ? [...lines.slice(0, max), "…"] : lines;
+}
+
+function renderExcerptBlocks(citations) {
+  return citations.map((citation) => {
+    const layer = citation.layer ? ` · ${evidenceLayerLabels[citation.layer] ?? citation.layer}` : "";
+    const body = excerptLines(citation).join("\n");
+    return `**${citation.path}:${citation.startLine}**${layer}\n\n~~~${fenceLanguage(citation.path)}\n${body}\n~~~`;
+  }).join("\n\n");
+}
+
+function renderScriptBody(value, followups) {
+  if (!isSegmentObject(value)) return markScriptBreaks(value, followups);
+  return scriptSegmentKeys
+    .filter((key) => value[key])
+    .map((key) => `**${scriptSegmentLabels[key]}**\n\n${markScriptBreaks(value[key], followups)}`)
+    .join("\n\n");
+}
+
+function renderMarkdownV2(report, v2, options = {}) {
+  const { includeExcerpts = false } = options;
+  const citationsByTitle = new Map(report.matches.map((match) => [match.title, match.evidence]));
   const matchByTitle = new Map(report.matches.map((match) => [match.title, match]));
 
-  const highlightItems = v2.decision.highlights.map((title) => {
-    const data = v2.deliverablesByTitle.get(title);
-    return `- **${title}**${data?.pitch ? ` — ${data.pitch}` : ""}`;
-  });
-  const avoidItems = [
-    ...v2.avoid.map((item) => `- ${item.text}`),
-    ...report.gaps.map((gap) => `- ${gap.replaceAll("\n", "\n  ")}`),
-  ];
+  const highlightItems = v2.decision.highlights.map((title) => `- **${title}**`);
+  const avoidItems = v2.avoid.map((item) => `- ${item.text}`);
 
   const cell = (value) => String(value).replaceAll("|", "\\|");
   const jdRows = v2.jdItems.map((item) => {
@@ -158,92 +266,295 @@ function renderMarkdownV2(report, v2) {
     return `| ${cells.map(cell).join(" | ")} |`;
   });
 
-  const jdDetails = v2.jdItems.map((item) => {
-    const parts = [`#### ${item.id}　${item.text}`, `**匹配度**　${item.status}　**优先级**　${item.priority === "must" ? "必备" : "加分"}`];
-    if (item.note) parts.push(`**说明**　${item.note}`);
+  // 同一份证据常被多条岗位要求引用。完整下钻（含面试讲法与主问题答案）只在首次出现处展开，
+  // 其余条目用「详见 JD-xx」交叉引用，避免同一段分析重复渲染。
+  const firstJdByTitle = new Map();
+  for (const item of v2.jdItems) {
     for (const title of item.matchTitles) {
-      const match = matchByTitle.get(title);
-      parts.push(`**证据来源**　${title}`);
-      parts.push((citationByTitle.get(title) ?? []).join("\n"));
-      const analysis = match.analysis
-        ? [
-            `##### 项目做法\n\n${match.finding}`,
-            `##### 执行流程\n\n${match.analysis.flow}`,
-            `##### 设计取舍\n\n${match.analysis.tradeoffs}`,
-            `##### 适用边界\n\n${match.analysis.limits}`,
-          ]
-        : [`##### 项目做法\n\n${match.finding}`];
-      parts.push(...analysis);
+      if (!firstJdByTitle.has(title)) firstJdByTitle.set(title, item.id);
     }
+  }
+  const expandedTitles = new Set();
+
+  const matchDetail = (title, item) => {
+    const firstJd = firstJdByTitle.get(title);
+    const match = matchByTitle.get(title);
+    // 每条岗位要求只列自己的 evidenceRefs；同一亮点的其余证据单独归到「其他证据」，不混在一条要求下。
+    const ownIds = new Set((item?.refs ?? []).map((ref) => ref.id));
+    const own = item ? match.evidence.filter((citation) => ownIds.has(evidenceId(citation))) : match.evidence;
+    const others = item ? match.evidence.filter((citation) => !ownIds.has(evidenceId(citation))) : [];
+    if (expandedTitles.has(title)) {
+      const ownList = ownIds.size ? `；本条引用：${[...ownIds].join("、")}` : "";
+      return [`**证据来源**　详见 ${firstJd}「${title}」（同一份证据只展开一次）${ownList}`];
+    }
+    expandedTitles.add(title);
+    const parts = [
+      `**证据来源**　${title}`,
+      formatCitationLines(own) || "—",
+    ];
+    if (others.length) parts.push("**该亮点的其他证据**", formatCitationLines(others));
+    parts.push(`#### 项目做法\n\n${match.finding}`);
+    if (match.analysis) {
+      parts.push(
+        `#### 执行流程\n\n${match.analysis.flow}`,
+        `#### 设计取舍\n\n${match.analysis.tradeoffs}`,
+        `#### 适用边界\n\n${match.analysis.limits}`,
+      );
+    }
+    parts.push(`#### 面试讲法\n\n${match.interview}`);
+    if (match.questions?.length) {
+      parts.push(`#### 面试追问与答题要点\n\n${renderMainQuestions(match.questions)}`);
+    }
+    if (includeExcerpts && own.length) parts.push(`#### 源码摘录\n\n${renderExcerptBlocks(own)}`);
+    return parts;
+  };
+
+  const jdDetails = v2.stage === "card" ? [] : v2.jdItems.map((item) => {
+    const head = `### ${item.id}　${item.text}`;
+    const parts = [head, `**匹配度**　${item.status}　**优先级**　${item.priority === "must" ? "必备" : "加分"}`];
+    if (item.note) parts.push(`**说明**　${item.note}`);
+    for (const title of item.matchTitles) parts.push(...matchDetail(title, item));
     if (!item.matchTitles.length) parts.push("**证据来源**　无命中证据，见待核实事项。");
     return parts.join("\n\n");
   });
 
-  const deliverables = v2.decision.highlights.map((title, index) => {
+  // 兜底：有匹配点没被任何岗位要求引用时，它的面试讲法与主问题答案在这里展开，不静默丢失。
+  const referencedTitles = new Set(firstJdByTitle.keys());
+  const orphanMatches = v2.stage === "card"
+    ? []
+    : report.matches.filter(({ title }) => !referencedTitles.has(title));
+  const orphanSections = orphanMatches.length
+    ? [
+        "**其他匹配点（未被岗位要求直接引用）**",
+        ...orphanMatches.map(({ title }) => {
+          const [, ...rest] = matchDetail(title);
+          return [`### ${title}`, ...rest].join("\n\n");
+        }),
+      ]
+    : [];
+
+  const deliverables = v2.stage === "card" ? [] : v2.decision.highlights.map((title, index) => {
     const data = v2.deliverablesByTitle.get(title);
     const parts = [`### ${index + 1}. ${title}`];
-    if (data?.resumeBullets?.length) {
-      parts.push(`#### 简历 bullet\n\n${data.resumeBullets.map((bullet) => {
-        const layer = bullet.layer === "user-confirmed" ? "用户确认" : "源码可证";
-        const result = bullet.result ? `\n  量化结果：${bullet.result}` : "";
-        const provenance = bullet.provenance.map((line) => `\n  ${line}`).join("");
-        return `- ${bullet.text}${result}${provenance}\n  （${layer}；${bullet.kind === "result" ? "成果型" : "行为型"}）`;
-      }).join("\n")}`);
-    }
+    if (data?.pitch) parts.push(data.pitch);
     if (data?.scripts) {
+      const hasBreaks = (data.followups ?? []).some((followup) => followup?.trigger);
       const scripts = [1, 3, 5].map((minutes) => {
         const key = `${minutes}min`;
         const refs = data.scriptRefs[key].map(({ id }) => id).join("、");
-        return `**${minutes} 分钟**\n\n${data.scripts[key]}\n\n依据：${refs}`;
+        const body = renderScriptBody(data.scripts[key], data.followups ?? []);
+        return `**${minutes} 分钟**\n\n${body}\n\n依据：${refs}`;
       });
-      parts.push(`#### 分时长讲稿\n\n${scripts.join("\n\n")}`);
+      const hint = hasBreaks ? "讲稿中的〔追问N〕是可能被打断的位置，答案见下方追问树第 N 条。\n\n" : "";
+      parts.push(`#### 分时长讲稿\n\n${hint}${scripts.join("\n\n")}`);
     }
     if (data?.followups?.length) {
-      parts.push(`#### 追问树\n\n${data.followups.map((followup) => {
+      parts.push(`#### 追问树\n\n${data.followups.map((followup, followupIndex) => {
         const parent = data.questions?.[followup.parentIndex]?.question ?? "主问题";
-        return `- 追问（承接：${parent}）：${followup.question}\n  - 答：${followup.answer}${followup.whenUnknown ? `\n  - 不会时：${followup.whenUnknown}` : ""}`;
+        const breakNote = followup.trigger ? `（打断点：${followup.trigger}）` : "";
+        return `- 〔${followupIndex + 1}〕追问（承接：${parent}）${breakNote}：${followup.question}\n  - 答：${followup.answer}${followup.whenUnknown ? `\n  - 不会时：${followup.whenUnknown}` : ""}`;
       }).join("\n")}`);
     }
-    parts.push(`#### 证据\n\n${(citationByTitle.get(title) ?? []).join("\n") || "—"}`);
+    parts.push(`#### 证据\n\n${formatCitationLines(citationsByTitle.get(title) ?? []) || "—"}`);
     return parts.join("\n\n");
   });
 
+  // 简历项目经历：干净 bullet 单独成段可直接复制，来源/口径/原话下沉到「核查版」。
+  const resumeBullets = v2.stage === "card"
+    ? []
+    : v2.decision.highlights.flatMap((title) => v2.deliverablesByTitle.get(title)?.resumeBullets ?? []);
+  const resumeSection = (() => {
+    if (!resumeBullets.length) return [];
+    const project = v2.project;
+    const meta = [];
+    if (project) {
+      meta.push(`**项目**　${project.name}${project.kind ? `（${project.kind}）` : ""}`);
+      const roleLine = [
+        project.role ? `**角色**　${project.role}` : "",
+        project.period ? `**时间**　${project.period}` : "",
+      ].filter(Boolean).join("　");
+      if (roleLine) meta.push(roleLine);
+      if (project.stack.length) meta.push(`**技术栈**　${project.stack.join("、")}`);
+      if (project.repo) meta.push(`**仓库**　${project.repo}`);
+    } else {
+      meta.push("> 未提供项目信息（`project`）：项目名、角色/时间与技术栈为空，补上后这一段可直接粘进简历。");
+    }
+    const audit = resumeBullets.map((bullet) => {
+      const layer = bullet.layer === "user-confirmed" ? "用户确认" : "源码可证";
+      const result = bullet.result ? `\n  量化结果：${bullet.result}` : "";
+      const provenance = bullet.provenance.map((line) => `\n  ${line}`).join("");
+      const refs = bullet.evidenceRefs?.length ? `\n  依据：${bullet.evidenceRefs.join("、")}` : "";
+      return `- ${bullet.text}${result}${provenance}${refs}\n  （${layer}；${bullet.kind === "result" ? "成果型" : "行为型"}）`;
+    });
+    return [
+      "### 简历项目经历（可直接复制）",
+      ...meta,
+      resumeBullets.map((bullet) => `- ${bullet.text}`).join("\n"),
+      "#### 核查版（来源与口径，不要粘进简历）",
+      audit.join("\n"),
+    ];
+  })();
+
   const unverified = v2.jdItems.filter((item) => item.status === "未证实" || item.status === "明确未实现");
-  const gapItems = [
-    ...report.gaps.map((gap) => `- ${gap.replaceAll("\n", "\n  ")}`),
-    ...unverified.map((item) => `- 岗位要求 ${item.id}（${item.text}）：${item.status}，面试时如实说明边界，不宣称已实现。`),
-  ];
+  const describeMissing = (item) =>
+    `- **${item.id}　${item.text}**：${item.status}。补上证据前，面试时按「未验证」说明，不宣称已实现。`;
+  // 缺口分级：必备项没证据是硬伤，加分项可以缓，自由文本缺口属于主动披露的边界。
+  const gapGroups = [
+    {
+      key: "must",
+      title: "现在就该补（必备项还没有证据）",
+      items: unverified.filter((item) => item.priority === "must").map(describeMissing),
+    },
+    {
+      key: "plus",
+      title: "有余力再补（加分项还没有证据）",
+      items: unverified.filter((item) => item.priority === "plus").map(describeMissing),
+    },
+    {
+      key: "free",
+      title: "面试时说明即可（主动披露的边界）",
+      items: report.gaps.map((gap) => `- ${gap.replaceAll("\n", "\n  ")}`),
+    },
+  ].filter((group) => group.items.length);
+  const gapSections = gapGroups.map((group) => `### ${group.title}\n\n${group.items.join("\n")}`);
   const baselineNotice = v2.jdSource === "role-baseline"
-    ? ["**岗位基准说明**", v2.jdLabel, "本分析基于 AI 依据岗位名称生成的通用岗位画像，并非用户提供的真实 JD；建议补充 JD 后复核。"]
-    : [];
+    ? "> 这不是目标公司的真实 JD：当前基准由 AI 依据岗位名称生成，建议补充 JD 后复核。"
+    : "";
+
+  // 决策卡置顶；项目与版本只占一行，岗位基准后置，避免首屏被来源说明占满。
+  const headerMeta = [
+    v2.project ? `**项目**　${v2.project.name}${v2.project.kind ? `（${v2.project.kind}）` : ""}` : "",
+    report.revision ? `**版本**　${report.revision}` : "",
+  ].filter(Boolean).join("　");
+  const tocEntries = [
+    ["30 秒决策卡", "#30-秒决策卡"],
+    ["岗位基准", "#岗位基准与检查范围"],
+    ["逐条对照", "#岗位要求逐条对照"],
+    ...(v2.stage === "card" ? [] : [["证据下钻", "#岗位要求下钻"]]),
+    ...(deliverables.length && v2.stage !== "card" ? [["求职交付物", "#求职交付物"]] : []),
+    ...(gapSections.length ? [["待核实", "#待核实事项"]] : []),
+  ];
+  const toc = `**目录**　${tocEntries.map(([label, href]) => `[${label}](${href})`).join(" · ")}`;
 
   return [
     `# ${report.role} · 面试作战包`,
-    "## 岗位基准",
-    ...baselineNotice,
-    `**标签**　${v2.jdLabel}`,
-    `**判断依据**　${report.basis}\n\n**检查范围**　${report.scope}`,
-    ...(report.revision ? [`**版本**　${report.revision}`] : []),
+    ...(headerMeta ? [headerMeta] : []),
+    toc,
     "## 30 秒决策卡",
+    `**行动建议**　${v2.decision.action.label}${v2.decision.action.horizon ? `（约 ${v2.decision.action.horizon}）` : ""}`,
+    v2.decision.action.summary,
+    `**下一步**　${v2.decision.action.nextStep}`,
     `**匹配结论**　${v2.decision.conclusion}`,
+    `**候选人定位**　${v2.cLevelLabel}（讲稿与 bullet 的侧重点按此调整）`,
+    `**要求覆盖**　${v2.coverageDetail}`,
     `**主打亮点**\n\n${highlightItems.join("\n") || "- 暂无证据充分的主打亮点（不足 3 个按实际数量列出）。"}`,
     `**一句话介绍**　${v2.decision.pitch}`,
     `**适合岗位**　${v2.decision.suitableRoles}`,
-    `**不要讲的点**\n\n${avoidItems.join("\n") || "- 无。"}`,
+    `**不要主动展开（你声明不想讲的）**\n\n${avoidItems.join("\n") || "- 无。"}`,
+    "## 岗位基准与检查范围",
+    `**岗位基准**　${v2.jdLabel}`,
+    ...(baselineNotice ? [baselineNotice] : []),
+    `**判断依据**　${report.basis}`,
+    `**检查范围**　${report.scope}`,
     "## 岗位要求逐条对照",
     [
       "| 编号 | 要求 | 优先级 | 匹配度 | 证据引用 |",
       "| --- | --- | --- | --- | --- |",
       ...jdRows,
     ].join("\n"),
-    "## 岗位要求下钻（证据分析）",
-    ...jdDetails,
-    ...(deliverables.length ? ["## 求职交付物", ...deliverables] : []),
-    ...(gapItems.length ? [`## 待核实事项\n\n${gapItems.join("\n")}`] : []),
+    ...(v2.stage === "card"
+      ? ["> 决策卡阶段只给结论与对照。证据下钻、面试讲法与主问题在完整版（`--stage full`）里。"]
+      : ["## 岗位要求下钻", ...jdDetails, ...orphanSections]),
+    ...(deliverables.length && v2.stage !== "card"
+      ? ["## 求职交付物", ...resumeSection, ...deliverables]
+      : []),
+    ...(gapSections.length ? [`## 待核实事项\n\n${gapSections.join("\n\n")}`] : []),
   ].join("\n\n") + "\n";
 }
 
-async function buildReport(input, root, profile, schemaVersion = "1") {
+// 候场看证据要挑对地方：优先实现层，其次接入/运行，入口行最后；两条取自不同文件。
+const briefLayerPriority = { implementation: 0, integration: 1, runtime: 2, entry: 3 };
+
+function pickBriefCitations(match) {
+  if (!match?.evidence?.length) return [];
+  const ranked = [...match.evidence].sort(
+    (a, b) => (briefLayerPriority[a.layer] ?? 9) - (briefLayerPriority[b.layer] ?? 9),
+  );
+  const picked = [];
+  for (const citation of ranked) {
+    if (picked.length === 2) break;
+    if (picked.some((item) => item.path === citation.path)) continue;
+    picked.push(citation);
+  }
+  return picked;
+}
+
+// 面试前 10 分钟用的一页速查：只保留行动、亮点、主问题、追问与边界。
+function renderMarkdownBrief(report, v2) {
+  const matchByTitle = new Map(report.matches.map((match) => [match.title, match]));
+  const action = v2.decision.action;
+
+  const blocks = v2.decision.highlights.map((title, index) => {
+    const match = matchByTitle.get(title);
+    const data = v2.deliverablesByTitle.get(title);
+    const lines = [`### ${index + 1}. ${title}`];
+    if (data?.pitch) lines.push(data.pitch);
+    const citations = pickBriefCitations(match);
+    if (citations.length) {
+      lines.push(`证据：${citations.map((citation) => `${citation.path}:${citation.startLine}（${evidenceLayerLabels[citation.layer] ?? "证据"}）`).join(" · ")}`);
+    }
+    // 主问题与完整版同口径：面试官最先问的三道，答案先源码行为、后通用原理，答不上来时给兜底。
+    if (data?.questions?.length) {
+      lines.push(`**主问题**\n\n${data.questions.map((entry, questionIndex) => {
+        const parts = [`**${questionIndex + 1}. ${entry.question}**`, entry.answer];
+        if (entry.whenUnknown) parts.push(`不会时：${entry.whenUnknown}`);
+        return parts.join("\n\n");
+      }).join("\n\n")}`);
+    }
+    const followups = (data?.followups ?? []).slice(0, 2);
+    if (followups.length) {
+      lines.push(`**可能被追问**\n\n${followups.map((followup) => `- ${followup.question}`).join("\n")}`);
+    }
+    return lines.join("\n\n");
+  });
+
+  // avoid 是「你不想讲的」，gaps 是「被问到要如实说的」——两件事不能混成一句「别说」。
+  const avoidItems = v2.avoid.slice(0, 4).map((item) => `- ${item.text}`);
+  const gapItems = report.gaps.slice(0, 3).map((gap) => `- ${gap.replaceAll("\n", " ")}`);
+  // 候场时先确认「我在讲哪个项目、我是什么角色」，信息全部取自可选的 project。
+  const projectLine = v2.project
+    ? [
+        `**项目**　${v2.project.name}${v2.project.kind ? `（${v2.project.kind}）` : ""}`,
+        v2.project.role ? `**角色**　${v2.project.role}` : "",
+        v2.project.stack.length ? `**技术栈**　${v2.project.stack.join("、")}` : "",
+      ].filter(Boolean).join("　")
+    : "";
+  const fallbacks = v2.decision.highlights
+    .flatMap((title) => v2.deliverablesByTitle.get(title)?.followups ?? [])
+    .filter((followup) => followup.whenUnknown)
+    .slice(0, 4)
+    .map((followup) => `- ${followup.question}\n  → ${followup.whenUnknown}`);
+  const baselineNote = v2.jdSource === "role-baseline"
+    ? "> 岗位基准不是真实 JD：由 AI 依据岗位名称生成，建议补充目标公司 JD 后复核。"
+    : "";
+
+  return [
+    `# ${report.role} · 面试速查卡`,
+    "> 一页看完。完整讲稿、逐条对照和证据见同目录的完整版报告。",
+    ...(projectLine ? [projectLine] : []),
+    `**${action.label}**　${action.summary}`,
+    `下一步：${action.nextStep}`,
+    ...(v2.decision.highlights.length
+      ? ["## 亮点（每个 30 秒）", ...blocks]
+      : ["## 亮点\n\n本次没有证据充分的主打亮点，面试时按「待核实」的口径说明边界。"]),
+    ...(avoidItems.length ? [`## 不要主动展开\n\n${avoidItems.join("\n")}`] : []),
+    ...(gapItems.length ? [`## 被问到要如实说明\n\n${gapItems.join("\n")}`] : []),
+    ...(fallbacks.length ? [`## 答不上来时\n\n${fallbacks.join("\n")}`] : []),
+    ...(baselineNote ? [baselineNote] : []),
+  ].join("\n\n") + "\n";
+}
+
+async function buildReport(input, root, profile, schemaVersion = "1", stage = "full", options = {}) {
   const role = requiredText(input?.role, "role", { singleLine: true });
   const basis = requiredText(input.basis, "basis");
   const scope = requiredText(input.scope, "scope");
@@ -285,12 +596,21 @@ async function buildReport(input, root, profile, schemaVersion = "1") {
         return {
           question: requiredText(entry?.question, `${questionField}.question`, { singleLine: true }),
           answer: requiredText(entry.answer, `${questionField}.answer`),
+          // 主问题的「不会时怎么答」可省略；给了就一并渲染，与追问树同一口径。
+          whenUnknown: entry.whenUnknown === undefined
+            ? ""
+            : requiredText(entry.whenUnknown, `${questionField}.whenUnknown`),
         };
       },
     );
     const evidence = [];
-    for (const citation of requireArray(match.evidence, `${field}.evidence`, 1)) {
-      evidence.push(await verifyCitation(citation, root, sources));
+    for (const [citationIndex, citation] of requireArray(match.evidence, `${field}.evidence`, 1).entries()) {
+      const verified = await verifyCitation(citation, root, sources);
+      // v2 要求每条引用声明证据层级（入口/实现/接入/运行）；v1 不读该字段，留空即忽略。
+      const layer = citation?.layer === undefined
+        ? ""
+        : requiredText(citation.layer, `${field}.evidence[${citationIndex}].layer`, { singleLine: true });
+      evidence.push({ ...verified, layer });
     }
     citations += evidence.length;
     if (!topicsByCategory.has(category)) topicsByCategory.set(category, []);
@@ -298,18 +618,25 @@ async function buildReport(input, root, profile, schemaVersion = "1") {
     matches.push({ title, category, requirement, finding, analysis, evidence, interview, questions });
   }
 
+  // 多项目并行时，光看岗位名分不清是哪份源码；v2 自动带上 git HEAD 与未提交改动数。
+  // v1 分支保持冻结：不裁剪标点、不追加上下文。
+  const git = schemaVersion === "2" ? await detectGitRevision(root) : null;
+  const revisionText = schemaVersion === "2"
+    ? [revision.replace(/[。.]\s*$/, ""), git ? `git ${git}` : ""].filter(Boolean).join(" · ")
+    : revision;
+
   const report = {
     role,
     basis,
     scope,
-    revision,
+    revision: revisionText,
     summary: [...topicsByCategory].map(([category, titles]) => ({ category, titles })),
     matches,
     gaps,
   };
-  const validated = schemaVersion === "2" ? validateV2Input(input, report) : null;
+  const validated = schemaVersion === "2" ? validateV2Input(input, report, { stage }) : null;
   const v2 = validated ? buildV2Data(report, validated) : null;
-  const quality = evaluateReportQuality({ input, report, coverage, profile, schemaVersion, v2 });
+  const quality = evaluateReportQuality({ input, report, coverage, profile, schemaVersion, v2, stage });
   if (!quality.ok) {
     throw new Error(
       [`Quality gate failed (${profile}):`, ...quality.errors.map((issue) => `- ${issue}`)].join("\n"),
@@ -326,11 +653,14 @@ async function buildReport(input, root, profile, schemaVersion = "1") {
     role,
     reportData: report,
     coverage,
-    markdown: v2 ? renderMarkdownV2(report, v2) : renderMarkdown(report),
+    markdown: v2
+      ? (v2.stage === "brief" ? renderMarkdownBrief(report, v2) : renderMarkdownV2(report, v2, options))
+      : renderMarkdown(report),
     html: v2
-      ? renderReportHtmlV2(report, v2)
+      ? (v2.stage === "brief" ? renderReportHtmlBrief(report, v2) : renderReportHtmlV2(report, v2, options))
       : renderReportHtml(report),
     schemaVersion,
+    stage,
     v2,
     matches: matches.length,
     citations,
@@ -361,7 +691,8 @@ async function saveReport(root, report, toolVersion) {
   const date = new Intl.DateTimeFormat("sv-SE").format(new Date());
   const slug = [...report.role.normalize("NFKC").replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "")]
     .slice(0, 48).join("") || "report";
-  const base = `${date}-${slug}`;
+  const stageSuffix = report.stage === "full" ? "" : `-${report.stage}`;
+  const base = `${date}-${slug}${stageSuffix}`;
 
   for (let index = 1; ; index += 1) {
     const suffix = index === 1 ? "" : `-${index}`;
@@ -412,17 +743,33 @@ async function main([command, ...args]) {
     return;
   }
   if (command === "doctor" && args.length === 0) {
-    await readFile(new URL("../SKILL.md", import.meta.url));
-    await readFile(new URL("../LICENSE", import.meta.url));
-    await readFile(new URL("../references/report-input.md", import.meta.url));
-    await readFile(new URL("../references/evidence-contract.md", import.meta.url));
-    console.log(JSON.stringify({ ok: true, node: process.versions.node }));
+    // bin/ 模块由本文件的静态 import 兜底：缺任何一个都会在启动阶段失败，
+    // 所以这里只需检查不被 import 覆盖的文档与资源文件。
+    const checked = [
+      "../SKILL.md",
+      "../LICENSE",
+      "../references/report-input.md",
+      "../references/evidence-contract.md",
+    ];
+    for (const relativePath of checked) {
+      await readFile(new URL(relativePath, import.meta.url));
+    }
+    console.log(JSON.stringify({
+      ok: true,
+      node: process.versions.node,
+      checked: checked.map((item) => item.replace("../", "")),
+      note: "bin/ 模块在启动时由 import 加载，缺失会直接报 ERR_MODULE_NOT_FOUND",
+    }));
     return;
   }
   if (command === "verify") {
     const { values } = parseArgs({
       args,
-      options: { root: { type: "string" }, receipt: { type: "string" } },
+      options: {
+        root: { type: "string" },
+        receipt: { type: "string" },
+        "check-sources": { type: "boolean" },
+      },
     });
     if (!values.root || !values.receipt) throw new Error(usage);
     const root = await realpath(values.root);
@@ -441,7 +788,11 @@ async function main([command, ...args]) {
     } catch (error) {
       throw new Error(`Receipt is not valid JSON: ${error.message}`);
     }
-    const verified = await verifyReceipt({ root, receipt });
+    const verified = await verifyReceipt({
+      root,
+      receipt,
+      checkSources: values["check-sources"] === true,
+    });
     console.log(JSON.stringify({
       ...verified,
       receipt: values.receipt,
@@ -457,12 +808,24 @@ async function main([command, ...args]) {
       root: { type: "string" },
       input: { type: "string" },
       quality: { type: "string" },
+      stage: { type: "string" },
+      format: { type: "string" },
+      "include-excerpts": { type: "boolean" },
+      "json-errors": { type: "boolean" },
     },
   });
+  jsonErrorsEnabled = values["json-errors"] === true;
   if (!values.root || !values.input) throw new Error(usage);
   const profile = values.quality ?? "standard";
   if (profile !== "standard" && profile !== "strict") {
     throw new Error('--quality must be "standard" or "strict".');
+  }
+  const format = values.format ?? "json";
+  if (format !== "json" && format !== "markdown") {
+    throw new Error('--format must be "json" or "markdown".');
+  }
+  if (format === "markdown" && command === "write") {
+    throw new Error('--format markdown is only supported with check; write still reports JSON paths.');
   }
   const root = await realpath(values.root);
   if (!(await stat(root)).isDirectory()) throw new Error("--root must point to a project directory.");
@@ -473,7 +836,21 @@ async function main([command, ...args]) {
   if (schemaVersion !== "1" && schemaVersion !== "2") {
     throw new Error(`Unsupported schemaVersion: ${JSON.stringify(rawVersion)}. Expected "1" or "2".`);
   }
-  const report = await buildReport(parsed, root, profile, schemaVersion);
+  const stage = values.stage ?? "full";
+  if (!["card", "full", "brief"].includes(stage)) {
+    throw new Error('--stage must be "card", "full" or "brief".');
+  }
+  if (stage !== "full" && schemaVersion !== "2") {
+    throw new Error(`--stage ${stage} requires "schemaVersion": "2" in the input.`);
+  }
+  const report = await buildReport(parsed, root, profile, schemaVersion, stage, {
+    includeExcerpts: values["include-excerpts"] === true,
+  });
+  if (format === "markdown") {
+    // 纯聊天交付时直接用 check 拿正文，避免 Agent 自己重渲染后与校验结果不一致。
+    process.stdout.write(report.markdown);
+    return;
+  }
   const saved = command === "write"
     ? await saveReport(root, report, await resolveToolVersion())
     : {};
@@ -491,6 +868,16 @@ async function main([command, ...args]) {
 try {
   await main(process.argv.slice(2));
 } catch (error) {
-  console.error(`project-role-match: ${error.message}`);
+  if (jsonErrorsEnabled) {
+    console.error(JSON.stringify({
+      ok: false,
+      code: error.code ?? "ERROR",
+      field: error.field ?? null,
+      message: error.message,
+    }));
+  } else {
+    console.error(`project-role-match: ${error.message}`);
+    console.error("提示：字段含义见 references/report-input.md；常见报错的中文修法见该文档「常见报错对照」一节。");
+  }
   process.exitCode = 1;
 }

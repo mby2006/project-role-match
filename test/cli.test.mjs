@@ -444,6 +444,248 @@ async function draftV2(folder, edit) {
   return path;
 }
 
+test("verify --check-sources reports stale citations after the source changes", async (t) => {
+  const folder = await workspace(t);
+  const root = join(folder, "project");
+  await copyV2Project(root);
+  const written = JSON.parse((await invoke("write", root, v2Input, cli, ["--quality", "strict"])).stdout);
+  const verifyWithSources = async () => JSON.parse((await run(process.execPath, [
+    cli, "verify", "--root", root, "--receipt", written.receiptPath, "--check-sources",
+  ])).stdout);
+
+  const clean = await verifyWithSources();
+  assert.equal(clean.sources.ok, true);
+  assert.ok(clean.sources.checked > 0);
+
+  const schemaPath = join(root, "schema.sql");
+  await writeFile(schemaPath, `-- 头部注释\n${await readFile(schemaPath, "utf8")}`, "utf8");
+
+  const stale = await verifyWithSources();
+  assert.equal(stale.sources.ok, false);
+  assert.ok(stale.sources.stale.some(({ path, status }) => path === "schema.sql" && status === "mismatch"));
+  // 报告文件本身没被改动，产物校验仍应通过。
+  assert.equal(stale.artifacts.markdown.status, "match");
+  assert.equal(stale.artifacts.html.status, "match");
+});
+
+test("verify --check-sources notes that v1 receipts carry no source snapshots", async (t) => {
+  const folder = await workspace(t);
+  await copyExample(folder);
+  const written = JSON.parse((await invoke("write", folder)).stdout);
+  const verified = JSON.parse((await run(process.execPath, [
+    cli, "verify", "--root", folder, "--receipt", written.receiptPath, "--check-sources",
+  ])).stdout);
+  assert.equal(verified.sources.ok, true);
+  assert.equal(verified.sources.checked, 0);
+  assert.match(verified.sources.note, /未记录引用快照/);
+});
+
+test("check --json-errors emits a structured field error", async (t) => {
+  const folder = await workspace(t);
+  const root = join(folder, "project");
+  await copyV2Project(root);
+  const manifest = await draftV2(folder, (report) => { delete report.matches[0].pitch; });
+
+  await assert.rejects(
+    run(process.execPath, [
+      cli, "check", "--root", root, "--input", manifest, "--quality", "strict", "--json-errors",
+    ]),
+    (error) => {
+      const payload = JSON.parse(error.stderr);
+      assert.equal(payload.ok, false);
+      assert.equal(payload.code, "V2_INPUT");
+      assert.equal(payload.field, "matches[0].pitch");
+      assert.match(payload.message, /must be a non-empty string/);
+      return true;
+    },
+  );
+});
+
+test("check without --json-errors keeps the human-readable error plus hint", async (t) => {
+  const folder = await workspace(t);
+  const root = join(folder, "project");
+  await copyV2Project(root);
+  const manifest = await draftV2(folder, (report) => { delete report.matches[0].pitch; });
+
+  await assert.rejects(
+    run(process.execPath, [cli, "check", "--root", root, "--input", manifest, "--quality", "strict"]),
+    (error) => {
+      assert.match(error.stderr, /^project-role-match: /m);
+      assert.match(error.stderr, /常见报错对照/);
+      return true;
+    },
+  );
+});
+
+test("gaps are grouped by whether the missing requirement is must-have", async (t) => {
+  const folder = await workspace(t);
+  const root = join(folder, "project");
+  await copyV2Project(root);
+  const manifest = await draftV2(folder, (report) => {
+    report.jd.items[0].level = "unverified";
+    report.jd.items[0].evidenceRefs = [];
+    report.jd.items[0].note = "源码未见对应实现";
+  });
+
+  const written = JSON.parse((await invoke("write", root, manifest, cli, ["--quality", "strict"])).stdout);
+  const md = await readFile(written.path, "utf8");
+  assert.match(md, /### 现在就该补（必备项还没有证据）/);
+  assert.match(md, /### 有余力再补（加分项还没有证据）/);
+  assert.match(md, /### 面试时说明即可（主动披露的边界）/);
+  assert.match(md, /\*\*JD-01　/);
+
+  const html = await readFile(written.htmlPath, "utf8");
+  assert.match(html, /class="gap-must"/);
+});
+
+test("write --stage brief emits a one-page quick reference", async (t) => {
+  const folder = await workspace(t);
+  const root = join(folder, "project");
+  await copyV2Project(root);
+  const written = JSON.parse((await invoke("write", root, v2Input, cli, ["--quality", "strict", "--stage", "brief"])).stdout);
+  assert.match(written.path, /-brief\.md$/);
+  assert.match(written.htmlPath, /-brief\.html$/);
+
+  const md = await readFile(written.path, "utf8");
+  assert.match(md, /面试速查卡/);
+  assert.match(md, /## 亮点（每个 30 秒）/);
+  // 候场先确认项目身份，信息来自可选的 project。
+  assert.match(md, /\*\*项目\*\*　预约样例 bookings（课程项目）　\*\*角色\*\*　后端开发（独立完成）　\*\*技术栈\*\*　Node\.js、Express、PostgreSQL/);
+  // 主问题与完整版一致：问题、答案、不会时都进速查卡，追问仍只是问题清单。
+  assert.match(md, /\*\*主问题\*\*[\s\S]*为什么不先查有没有预约，再决定要不要插入/);
+  assert.equal(md.split("两个请求可能同时查不到记录").length - 1, 1);
+  assert.match(md, /不会时：这份样例里我只读到建表定义/);
+  assert.match(md, /\*\*可能被追问\*\*[\s\S]*分布式锁/);
+  // 证据优先给实现层，而不是路由注册那一行。
+  assert.match(md, /证据：bookings\.mjs:3（实现） · schema\.sql:5（实现）/);
+  assert.match(md, /## 答不上来时/);
+  // avoid 和 gaps 分开：一个「不要主动展开」，一个「被问到要如实说明」。
+  assert.match(md, /## 不要主动展开\n\n- 尚未上线的支付模块/);
+  assert.match(md, /## 被问到要如实说明\n\n- 样例只有路由挂载与数据库定义/);
+  assert.doesNotMatch(md, /## 别说这些/);
+  assert.match(md, /> 岗位基准不是真实 JD：由 AI 依据岗位名称生成/);
+  assert.doesNotMatch(md, /#### 分时长讲稿/);
+  assert.doesNotMatch(md, /## 岗位要求逐条对照/);
+
+  const receipt = JSON.parse(await readFile(written.receiptPath, "utf8"));
+  assert.equal(receipt.stage, "brief");
+
+  const html = await readFile(written.htmlPath, "utf8");
+  assert.match(html, /class="hl"/);
+  assert.match(html, /<p class="pm-label">主问题<\/p>/);
+  assert.match(html, /为什么不先查有没有预约，再决定要不要插入/);
+  assert.match(html, /不会时：这份样例里我只读到建表定义/);
+  assert.match(html, /<p class="pm-label">可能被追问<\/p>/);
+  assert.match(html, /<h2>别主动展开<\/h2>[\s\S]*尚未上线的支付模块/);
+  assert.match(html, /<h2>被问到要如实说明<\/h2>[\s\S]*样例只有路由挂载与数据库定义/);
+  assert.match(html, /<p class="baseline-note">岗位基准不是真实 JD/);
+  assert.match(html, /<p class="brief-meta"><span><b>项目<\/b>预约样例 bookings（课程项目）<\/span><span><b>角色<\/b>后端开发（独立完成）<\/span><span><b>技术栈<\/b>Node\.js、Express、PostgreSQL<\/span><\/p>/);
+  assert.doesNotMatch(html, /求职交付物/);
+});
+
+test("write --stage brief still works from decision-only input", async (t) => {
+  const folder = await workspace(t);
+  const root = join(folder, "project");
+  await copyV2Project(root);
+  const manifest = await draftV2(folder, (report) => {
+    delete report.project;
+    for (const match of report.matches) {
+      delete match.scripts;
+      delete match.scriptRefs;
+      delete match.resumeBullets;
+      delete match.followups;
+    }
+  });
+
+  const written = JSON.parse((await invoke("write", root, manifest, cli, ["--quality", "strict", "--stage", "brief"])).stdout);
+  const md = await readFile(written.path, "utf8");
+  assert.match(md, /面试速查卡/);
+  assert.match(md, /## 亮点（每个 30 秒）/);
+  // 没有讲稿和追问树时，主问题仍要留在速查卡里——那是临场最先被问的三道。
+  assert.match(md, /\*\*主问题\*\*/);
+  // 没填 project 时不硬凑项目信息。
+  assert.doesNotMatch(md, /\*\*项目\*\*　/);
+  assert.doesNotMatch(await readFile(written.htmlPath, "utf8"), /class="brief-meta"/);
+  assert.doesNotMatch(md, /## 答不上来时/);
+});
+
+test("write --stage card emits a decision card without deliverables", async (t) => {
+  const folder = await workspace(t);
+  const root = join(folder, "project");
+  await copyV2Project(root);
+  const manifest = await draftV2(folder, (report) => {
+    for (const match of report.matches) {
+      delete match.scripts;
+      delete match.scriptRefs;
+      delete match.resumeBullets;
+      delete match.followups;
+    }
+  });
+
+  const written = JSON.parse((await invoke("write", root, manifest, cli, ["--quality", "strict", "--stage", "card"])).stdout);
+  assert.match(written.path, /-card\.md$/);
+  assert.match(written.htmlPath, /-card\.html$/);
+
+  const receipt = JSON.parse(await readFile(written.receiptPath, "utf8"));
+  assert.equal(receipt.stage, "card");
+  assert.deepEqual(receipt.quality.gates.map(({ id }) => id), [
+    "citations", "structure", "questions", "coverage", "jd-evidence",
+  ]);
+
+  const md = await readFile(written.path, "utf8");
+  assert.match(md, /## 30 秒决策卡/);
+  assert.doesNotMatch(md, /## 求职交付物/);
+  assert.match(md, /防止重复预约/);
+  // 决策卡不再顺带整份下钻，否则和 full 一样长。
+  assert.doesNotMatch(md, /## 岗位要求下钻/);
+  assert.doesNotMatch(md, /#### 面试讲法/);
+  assert.match(md, /决策卡阶段只给结论与对照/);
+
+  const html = await readFile(written.htmlPath, "utf8");
+  assert.doesNotMatch(html, /求职交付物/);
+  assert.doesNotMatch(html, /岗位要求下钻（证据分析）/);
+  assert.match(html, /决策卡阶段只给结论与对照/);
+});
+
+test("write --stage card rejects schemaVersion 1 input", async (t) => {
+  const folder = await workspace(t);
+  await copyExample(folder);
+  await assert.rejects(
+    invoke("write", folder, input, cli, ["--stage", "card"]),
+    /--stage card requires/,
+  );
+});
+
+test("schemaVersion 2 accepts an empty highlight list and skips the deliverables section", async (t) => {
+  const folder = await workspace(t);
+  const root = join(folder, "project");
+  await copyV2Project(root);
+  const manifest = await draftV2(folder, (report) => {
+    report.decision.highlights = [];
+    for (const match of report.matches) {
+      delete match.pitch;
+      delete match.scripts;
+      delete match.scriptRefs;
+      delete match.resumeBullets;
+      delete match.followups;
+    }
+  });
+
+  const written = JSON.parse((await invoke("write", root, manifest, cli, ["--quality", "strict"])).stdout);
+  assert.equal(written.ok, true);
+  const gate = written.quality.gates.find(({ id }) => id === "deliverables");
+  assert.deepEqual([gate.status, gate.checked, gate.total], ["pass", 0, 0]);
+
+  const md = await readFile(written.path, "utf8");
+  assert.match(md, /暂无证据充分的主打亮点/);
+  assert.doesNotMatch(md, /## 求职交付物/);
+
+  const html = await readFile(written.htmlPath, "utf8");
+  assert.match(html, /暂无证据充分的主打亮点/);
+  assert.doesNotMatch(html, /求职交付物/);
+  assert.doesNotMatch(html, /highlight-list"><\/ul>/);
+});
+
 test("schemaVersion 2 produces the four-section interview pack", async (t) => {
   const folder = await workspace(t);
   const root = join(folder, "project");
@@ -455,30 +697,80 @@ test("schemaVersion 2 produces the four-section interview pack", async (t) => {
   assert.match(md, /## 30 秒决策卡[\s\S]*## 岗位要求逐条对照[\s\S]*## 求职交付物[\s\S]*## 待核实事项/);
   assert.doesNotMatch(md, /## 知识点详解/);
   assert.match(md, /\| JD-01 \|.*已证实/);
+  assert.match(md, /\| JD-02 \|.*部分证实/);
   assert.match(md, /\| JD-03 \|.*未证实/);
-  assert.match(md, /本分析基于 AI 依据岗位名称生成的通用岗位画像/);
-  assert.match(md, /简历 bullet[\s\S]*用户确认[\s\S]*成果型/);
+  assert.match(md, /这不是目标公司的真实 JD：当前基准由 AI 依据岗位名称生成/);
+  // 决策卡置顶：岗位基准后置。
+  assert.ok(md.indexOf("## 30 秒决策卡") < md.indexOf("## 岗位基准与检查范围"));
+  assert.match(md, /\*\*目录\*\*　\[30 秒决策卡\]\(#30-秒决策卡\)/);
+  // 简历项目经历：干净 bullet 一段可复制，来源与口径下沉到核查版。
+  assert.match(md, /### 简历项目经历（可直接复制）[\s\S]*\*\*项目\*\*　预约样例 bookings（课程项目）[\s\S]*\*\*技术栈\*\*　Node\.js、Express、PostgreSQL[\s\S]*#### 核查版（来源与口径，不要粘进简历）/);
   const resultLine = "量化结果：重复预约从 3 次/日降到 0";
   const metricLine = "量化来源（重复预约数）：3 次/日降到 0 ｜ 来源：自报 ｜ 口径：本地测试环境，改造前后各一周的人工统计";
   const quoteLine = "已确认原话：「那个唯一约束Migration是我自己写的」（对话）";
-  assert.ok(md.includes(`  ${resultLine}\n  ${metricLine}\n  ${quoteLine}\n  （用户确认；成果型）`));
+  assert.ok(md.includes(`  ${resultLine}\n  ${metricLine}\n  ${quoteLine}\n  依据：contrib-1、schema.sql:5\n  （用户确认；成果型）`));
   assert.equal([...md.matchAll(/量化来源（/g)].length, 1);
   assert.equal([...md.matchAll(/已确认原话/g)].length, 1);
+  // 可复制区块只放干净 bullet，来源/口径/原话不混进来。
+  const resumeBlock = md.split("### 简历项目经历（可直接复制）")[1]?.split("#### 核查版")[0] ?? "";
+  assert.equal([...resumeBlock.matchAll(/^- 编写预约表唯一约束迁移脚本，将重复预约从 3 次\/日降到 0。$/gm)].length, 1);
+  assert.doesNotMatch(resumeBlock, /量化来源|已确认原话|源码可证|用户确认/);
+  assert.match(md.split("#### 核查版")[1] ?? "", /量化来源|已确认原话/);
   assert.match(md, /追问树[\s\S]*不会时/);
   assert.equal([...md.matchAll(/^依据：bookings\.mjs:2、bookings\.mjs:6、schema\.sql:5$/gm)].length, 3);
+  // 面试讲法与主问题答案必须出现在报告里，而不是只躺在输入 JSON。
+  assert.match(md, /#### 面试讲法[\s\S]*可以讲同一用户重试预约同一时段时/);
+  assert.match(md, /#### 面试追问与答题要点[\s\S]*主问题通常是面试官最先问的/);
+  for (const answer of [
+    "两个请求可能同时查不到记录然后都发起写入。",
+    "这里要在一条语句里返回预约 ID。",
+    "在使用该建表定义的数据库上，同时提交多次相同用户和时段的请求",
+  ]) {
+    assert.equal(md.split(answer).length - 1, 1, `answer should render exactly once: ${answer}`);
+  }
+  // 主问题的 whenUnknown 与追问树同口径显示「不会时怎么答」：2 道主问题 + 2 条追问。
+  assert.equal([...md.matchAll(/不会时：/g)].length, 4);
+  // 5 分钟讲稿按「开场/实现/取舍/边界/验证」分段，方便逐段练。
+  assert.match(md, /\*\*5 分钟\*\*[\s\S]*\*\*开场\*\*[\s\S]*\*\*实现\*\*[\s\S]*\*\*取舍\*\*[\s\S]*\*\*边界\*\*[\s\S]*\*\*验证\*\*/);
+  // gaps 只在待核实里出现，不再混进禁区。
+  const avoidBlock = md.split("**不要主动展开（你声明不想讲的）**")[1]?.split("## 岗位基准")[0] ?? "";
+  assert.doesNotMatch(avoidBlock, /样例只有路由挂载/);
+  // 同一份证据被第二条要求引用时只做交叉引用，不再重复整段分析。
+  const jd02 = md.split("### JD-02")[1]?.split("### JD-03")[0] ?? "";
+  assert.match(jd02, /\*\*证据来源\*\*　详见 JD-01「防止重复预约」/);
+  assert.match(jd02, /本条引用：schema\.sql:5、bookings\.mjs:6/);
+  assert.doesNotMatch(jd02, /#### (项目做法|执行流程|设计取舍|适用边界|面试讲法|面试追问与答题要点)/);
+  // 每条要求的证据块只列自己的 evidenceRefs，其余归到「该亮点的其他证据」。
+  const jd01 = md.split("### JD-01")[1]?.split("### JD-02")[0] ?? "";
+  const [ownBlock, otherBlock = ""] = jd01.split("**该亮点的其他证据**");
+  assert.match(ownBlock, /- \[bookings\.mjs\]\(\.\.\/bookings\.mjs\)（第 2 行） · 入口/);
+  assert.match(ownBlock, /- \[server\.mjs\]\(\.\.\/server\.mjs\)（第 8–9 行） · 接入/);
+  assert.doesNotMatch(ownBlock, /schema\.sql/);
+  assert.match(otherBlock, /- \[schema\.sql\]\(\.\.\/schema\.sql\)（第 5 行） · 实现/);
   const html = await readFile(written.htmlPath, "utf8");
   assert.match(html, /面试作战包/);
   assert.match(html, /30 秒决策卡/);
   assert.match(html, /岗位要求逐条对照/);
   assert.match(html, /status-verified/);
+  assert.match(html, /status-partial/);
+  assert.match(html, /<span class="layer">入口<\/span>/);
   assert.ok(html.includes([
     `${resultLine}</span>`,
-    `<div class="provenance"><div>${metricLine}</div><div>${quoteLine}</div></div>`,
+    `<div class="provenance"><div>${metricLine}</div><div>${quoteLine}</div><div>依据：contrib-1、schema.sql:5</div></div>`,
     '<span class="bullet-meta">用户确认 · 成果型</span>',
   ].join("")));
-  assert.equal([...html.matchAll(/class="provenance"/g)].length, 1);
+  assert.equal([...html.matchAll(/class="provenance"/g)].length, 2);
+  assert.match(html, /<section class="card resume" id="resume">/);
+  assert.match(html, /data-copy="resume-plain"/);
+  assert.match(html, /<pre id="resume-plain" class="resume-plain" hidden>项目：预约样例 bookings（课程项目）/);
+  assert.match(html, /<details class="audit"><summary>核查版：来源与口径（不要粘进简历）<\/summary>/);
   const scriptRefs = '<div class="script-refs">依据：<code>bookings.mjs:2</code>、<code>bookings.mjs:6</code>、<code>schema.sql:5</code></div>';
   assert.equal(html.split(`${scriptRefs}</details>`).length - 1, 3);
+  assert.equal([...html.matchAll(/<h3>面试讲法<\/h3>/g)].length, 1);
+  assert.equal([...html.matchAll(/<h3>面试追问与答题要点<\/h3>/g)].length, 1);
+  assert.equal([...html.matchAll(/<details class="qa">/g)].length, 3);
+  assert.ok(html.includes('<a href="#jd-JD-01">JD-01</a>「防止重复预约」'));
+  assert.equal([...html.matchAll(/不会时：这份样例里我只读到建表定义/g)].length, 1);
   assert.doesNotMatch(html, /https?:\/\//);
 });
 
@@ -500,6 +792,152 @@ test("schemaVersion 2 writes evidence details for a non-highlight without delive
   const html = await readFile(written.htmlPath, "utf8");
   assert.ok(html.includes(`<h3>证据来源：${title}</h3>`));
   assert.ok(!html.split('id="deliverables"')[1].includes(title));
+});
+
+test("schemaVersion 2 renders interview notes and main answers for a match no requirement cites", async (t) => {
+  const folder = await workspace(t);
+  const root = join(folder, "project");
+  await copyV2Project(root);
+  const title = "建表约束与入口声明";
+  const manifest = await draftV2(folder, (report) => {
+    const detail = structuredClone(report.matches[0]);
+    detail.title = title;
+    detail.interview = "这段只讲建表约束本身，以及入口声明和它的对应关系。";
+    detail.questions = [
+      { question: "约束为什么写在建表语句里？", answer: "约束跟表定义一起创建，迁移时一并生效。" },
+      { question: "入口为什么先注册路由？", answer: "入口先注册路由，处理器才可能收到请求。" },
+      { question: "这张表还缺什么？", answer: "缺索引与时间戳字段，样例只保留了判重所需的列。" },
+    ];
+    detail.evidence = [
+      { path: "schema.sql", startLine: 1, layer: "implementation", excerpt: "CREATE TABLE bookings (" },
+      { path: "bookings.mjs", startLine: 1, layer: "entry", excerpt: "export function registerBookings(router, db) {" },
+    ];
+    for (const field of ["pitch", "scripts", "scriptRefs", "resumeBullets", "followups"]) delete detail[field];
+    report.matches.push(detail);
+  });
+  const written = JSON.parse((await invoke("write", root, manifest, cli, ["--quality", "strict"])).stdout);
+  assert.equal(written.ok, true);
+
+  const md = await readFile(written.path, "utf8");
+  const fallback = md.split("**其他匹配点（未被岗位要求直接引用）**")[1] ?? "";
+  assert.match(fallback, new RegExp(`### ${title}`));
+  assert.match(fallback, /约束为什么写在建表语句里/);
+  assert.match(fallback, /这段只讲建表约束本身/);
+
+  const html = await readFile(written.htmlPath, "utf8");
+  const htmlFallback = html.split("其他匹配点（未被岗位要求直接引用）")[1] ?? "";
+  assert.match(htmlFallback, /建表约束与入口声明/);
+  assert.match(htmlFallback, /约束为什么写在建表语句里/);
+});
+
+test("schemaVersion 2 still writes clean bullets when project metadata is missing", async (t) => {
+  const folder = await workspace(t);
+  const root = join(folder, "project");
+  await copyV2Project(root);
+  const manifest = await draftV2(folder, (report) => { delete report.project; });
+  const written = JSON.parse((await invoke("write", root, manifest, cli, ["--quality", "strict"])).stdout);
+  assert.equal(written.ok, true);
+  const md = await readFile(written.path, "utf8");
+  assert.match(md, /### 简历项目经历（可直接复制）[\s\S]*未提供项目信息/);
+  assert.match(md, /- 通过数据库组合唯一约束与冲突更新分支处理重复预约/);
+  assert.doesNotMatch(md, /\*\*技术栈\*\*/);
+  const html = await readFile(written.htmlPath, "utf8");
+  assert.match(html, /未提供项目信息/);
+  assert.doesNotMatch(html, /class="resume-meta"/);
+});
+
+test("schemaVersion 2 rejects a verified requirement backed only by its entry line", async (t) => {
+  const folder = await workspace(t);
+  const root = join(folder, "project");
+  await copyV2Project(root);
+  const manifest = await draftV2(folder, (report) => {
+    report.jd.items[0].evidenceRefs = ["bookings.mjs:2"];
+  });
+  await assert.rejects(
+    invoke("check", root, manifest, cli, ["--quality", "strict", "--json-errors"]),
+    (error) => {
+      const payload = JSON.parse(error.stderr);
+      assert.equal(payload.ok, false);
+      assert.equal(payload.code, "V2_INPUT");
+      assert.equal(payload.field, "jd.items[0].level");
+      assert.match(payload.message, /no "implementation" layer citation/);
+      return true;
+    },
+  );
+});
+
+test("check --format markdown prints the report body instead of JSON", async (t) => {
+  const folder = await workspace(t);
+  const root = join(folder, "project");
+  await copyV2Project(root);
+  const { stdout } = await invoke("check", root, v2Input, cli, ["--quality", "strict", "--format", "markdown"]);
+  assert.match(stdout, /^# Java 后端工程师 · 面试作战包/);
+  assert.match(stdout, /## 30 秒决策卡/);
+  assert.doesNotMatch(stdout, /"quality"/);
+
+  await assert.rejects(
+    invoke("check", root, v2Input, cli, ["--format", "yaml"]),
+    /--format must be "json" or "markdown"/,
+  );
+  await assert.rejects(
+    invoke("write", root, v2Input, cli, ["--format", "markdown"]),
+    /--format markdown is only supported with check/,
+  );
+});
+
+test("--include-excerpts embeds validated source lines", async (t) => {
+  const folder = await workspace(t);
+  const root = join(folder, "project");
+  await copyV2Project(root);
+
+  const plain = JSON.parse((await invoke("write", root, v2Input, cli, ["--quality", "strict"])).stdout);
+  const plainMd = await readFile(plain.path, "utf8");
+  assert.doesNotMatch(plainMd, /#### 源码摘录/);
+  assert.doesNotMatch(await readFile(plain.htmlPath, "utf8"), /class="excerpt"/);
+
+  const withExcerpts = JSON.parse((await invoke("write", root, v2Input, cli, [
+    "--quality", "strict", "--include-excerpts",
+  ])).stdout);
+  const md = await readFile(withExcerpts.path, "utf8");
+  assert.match(md, /#### 源码摘录/);
+  assert.match(md, /\*\*bookings\.mjs:2\*\* · 入口\n\n~~~js\n {2}router\.post\("\/bookings", async \(request, response\) => \{/);
+  const html = await readFile(withExcerpts.htmlPath, "utf8");
+  assert.match(html, /<details class="excerpt"><summary><code>bookings\.mjs:2<\/code>/);
+  assert.match(html, /<pre><code> {2}router\.post\(&quot;\/bookings&quot;/);
+});
+
+test("apply is rejected when no headline highlight is backed by an evidenced must-have", async (t) => {
+  const folder = await workspace(t);
+  const root = join(folder, "project");
+  await copyV2Project(root);
+  const title = "压测脚本";
+  const manifest = await draftV2(folder, (report) => {
+    const extra = structuredClone(report.matches[0]);
+    extra.title = title;
+    extra.pitch = "用并发脚本验证重复预约。";
+    extra.evidence = [
+      { path: "schema.sql", startLine: 1, layer: "implementation", excerpt: "CREATE TABLE bookings (" },
+      { path: "bookings.mjs", startLine: 1, layer: "entry", excerpt: "export function registerBookings(router, db) {" },
+    ];
+    for (const field of ["scripts", "scriptRefs", "resumeBullets", "followups"]) delete extra[field];
+    report.matches.push(extra);
+    const plus = report.jd.items.find(({ id }) => id === "JD-03");
+    plus.level = "partial";
+    plus.evidenceRefs = ["schema.sql:1"];
+    plus.note = "只读到建表定义，没有压测记录。";
+    report.decision.highlights = [title];
+  });
+
+  await assert.rejects(
+    invoke("check", root, manifest, cli, ["--quality", "strict", "--stage", "card", "--json-errors"]),
+    (error) => {
+      const payload = JSON.parse(error.stderr);
+      assert.equal(payload.code, "V2_INPUT");
+      assert.equal(payload.field, "decision.action.type");
+      assert.match(payload.message, /none of decision\.highlights .* is backed by a verified or partial must-have/);
+      return true;
+    },
+  );
 });
 
 test("schemaVersion 2 escapes pipes in the five-column Markdown JD table", async (t) => {
@@ -621,7 +1059,7 @@ test("schemaVersion 2 requires a gap note for unverified items without evidence"
   assert.deepEqual([gate.status, gate.checked, gate.total], ["warn", 2, 3]);
 });
 
-test("schemaVersion 2 warns when a highlight lacks bullets or followups", async (t) => {
+test("schemaVersion 2 blocks missing bullets or followups under strict and warns under standard", async (t) => {
   const folder = await workspace(t);
   const root = join(folder, "project");
   await copyV2Project(root);
@@ -629,7 +1067,14 @@ test("schemaVersion 2 warns when a highlight lacks bullets or followups", async 
     report.matches[0].resumeBullets = [];
     report.matches[0].followups = [];
   });
-  const written = JSON.parse((await invoke("write", root, manifest, cli, ["--quality", "strict"])).stdout);
+
+  await assert.rejects(invoke("write", root, manifest, cli, ["--quality", "strict"]), (error) => {
+    assert.match(error.stderr, /has no resume bullet/);
+    assert.match(error.stderr, /has no followup tree/);
+    return true;
+  });
+
+  const written = JSON.parse((await invoke("write", root, manifest, cli, ["--quality", "standard"])).stdout);
   const { quality } = JSON.parse(await readFile(written.receiptPath, "utf8"));
   assert.equal(quality.ok, true);
   const warnings = quality.warnings.join("\n");
@@ -765,6 +1210,7 @@ test("a user-provided JD is labelled as such, not a generic baseline", async (t)
   });
   const written = JSON.parse((await invoke("write", root, manifest)).stdout);
   const md = await readFile(written.path, "utf8");
-  assert.doesNotMatch(md, /本分析基于 AI 依据岗位名称生成的通用岗位画像/);
-  assert.match(md, /\*\*标签\*\*　目标公司 JD/);
+  assert.doesNotMatch(md, /这不是目标公司的真实 JD/);
+  assert.match(md, /\*\*岗位基准\*\*　目标公司 JD/);
+  assert.doesNotMatch(md, /AI 依据岗位名称生成/);
 });

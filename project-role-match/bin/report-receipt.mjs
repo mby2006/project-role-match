@@ -8,6 +8,10 @@ function sha256(content) {
   return createHash("sha256").update(content).digest("hex");
 }
 
+function normalizeLines(text) {
+  return text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
+}
+
 function artifactRecord(root, path, content) {
   return {
     path: relative(root, path).split(sep).join("/"),
@@ -21,6 +25,17 @@ export function buildReceipt({ root, report, toolVersion, paths }) {
     (total, match) => total + match.questions.length,
     0,
   );
+  // v2 记录每条引用的位置与摘录哈希，供 verify --check-sources 检测源码变更。
+  const sourceSnapshots = report.schemaVersion === "2"
+    ? report.reportData.matches.flatMap((match) =>
+        match.evidence.map(({ path, startLine, endLine, excerptSha256 }) => ({
+          path,
+          startLine,
+          endLine,
+          sha256: excerptSha256,
+        })),
+      )
+    : null;
   return {
     schema: receiptSchema,
     tool: { name: "project-role-match", version: toolVersion },
@@ -38,6 +53,8 @@ export function buildReceipt({ root, report, toolVersion, paths }) {
       categories: report.reportData.summary.map(({ category }) => category),
       gaps: report.reportData.gaps.length,
     },
+    ...(sourceSnapshots ? { sources: sourceSnapshots } : {}),
+    ...(report.stage && report.stage !== "full" ? { stage: report.stage } : {}),
     quality: {
       profile: report.quality.profile,
       ok: report.quality.ok,
@@ -124,7 +141,64 @@ async function verifyArtifact(root, kind, artifact, issues) {
   };
 }
 
-export async function verifyReceipt({ root, receipt }) {
+function validSourcePath(path) {
+  if (typeof path !== "string" || !path || /[\\:\u0000-\u001F]/.test(path)) return false;
+  return path.split("/").every(
+    (segment) =>
+      segment && segment !== "." && segment !== ".." &&
+      segment.toLowerCase() !== ".git" &&
+      segment.toLowerCase() !== ".project-role-match",
+  );
+}
+
+// 只报告、不阻断：源码变动说明报告引用已过期，应由用户决定是否重跑。
+async function verifySources(root, sources) {
+  const cache = new Map();
+  const stale = [];
+  let checked = 0;
+
+  for (const entry of sources) {
+    const path = entry?.path;
+    const { startLine, endLine, sha256: expected } = entry ?? {};
+    if (!validSourcePath(path)) {
+      stale.push({ path, status: "invalid-path" });
+      continue;
+    }
+    if (
+      !Number.isSafeInteger(startLine) || !Number.isSafeInteger(endLine) ||
+      startLine < 1 || endLine < startLine
+    ) {
+      stale.push({ path, startLine, endLine, status: "invalid-lines" });
+      continue;
+    }
+    let lines = cache.get(path);
+    if (!lines) {
+      let resolved;
+      try {
+        resolved = await realpath(join(root, path));
+      } catch (error) {
+        stale.push({ path, startLine, endLine, status: error.code === "ENOENT" ? "missing" : "unreadable" });
+        continue;
+      }
+      const resolvedPath = relative(root, resolved);
+      if (isAbsolute(resolvedPath) || resolvedPath.split(sep).includes("..")) {
+        stale.push({ path, startLine, endLine, status: "outside" });
+        continue;
+      }
+      lines = normalizeLines(await readFile(resolved, "utf8")).split("\n");
+      cache.set(path, lines);
+    }
+    const actual = lines.slice(startLine - 1, endLine).join("\n");
+    checked += 1;
+    if (sha256(actual) !== String(expected).toLowerCase()) {
+      stale.push({ path, startLine, endLine, status: "mismatch" });
+    }
+  }
+
+  return { ok: stale.length === 0, checked, stale };
+}
+
+export async function verifyReceipt({ root, receipt, checkSources = false }) {
   if (receipt?.schema !== receiptSchema) {
     throw new Error(`Unsupported receipt schema: ${JSON.stringify(receipt?.schema)}`);
   }
@@ -140,10 +214,21 @@ export async function verifyReceipt({ root, receipt }) {
   if (issues.length) {
     throw new Error(["Receipt verification failed:", ...issues.map((issue) => `- ${issue}`)].join("\n"));
   }
-  return {
+  const verified = {
     ok: true,
     quality: receipt.quality,
     summary: receipt.summary,
     artifacts,
   };
+  if (checkSources) {
+    verified.sources = Array.isArray(receipt.sources)
+      ? await verifySources(root, receipt.sources)
+      : {
+          ok: true,
+          checked: 0,
+          stale: [],
+          note: "该回执未记录引用快照（v1 报告不支持源码变更检测）。",
+        };
+  }
+  return verified;
 }

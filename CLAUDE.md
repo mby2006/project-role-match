@@ -63,19 +63,23 @@ node project-role-match/bin/project-role-match.mjs verify \
 
 - v2 字段校验与交付物装配位于 `report-v2.mjs`，可直接对纯函数执行单测。
 - v2 仅要求主打亮点填写 `pitch`、`scripts` 和 `scriptRefs`，其他匹配点可省略。`scripts` 与 `scriptRefs` 成对提供。`candidate.rounds` 已移除。
-- v2 证据引用在编报阶段解析为带类型的引用，JD 只接受源码证据，渲染器直接读取解析结果。
-- v2 每段讲稿须提供 `scriptRefs` 供报告展示「依据」，第一人称贡献表述须引用 `contribution`。简历 bullet 的 `text`、`result` 和讲稿正文命中 `candidate.avoid`，或源码层 bullet 填写 `result`，均会在前置校验中报错。
-- v2 的 Markdown 和 HTML 在每条简历 bullet 下展示它引用的指标来源、口径和用户确认原话。上传文档无原话时展示确认条目。
+- v2 证据引用在编报阶段解析为带类型的引用，JD 只接受源码证据，渲染器直接读取解析结果。**每条 `evidence[]` 必须声明 `layer`（entry/implementation/integration/runtime）**，`buildReport` 透传、`validateV2Input` 校验；`verified` 要求引用里同时有 implementation 与 integration/runtime，`partial` 只要 implementation，入口行单独存在时最多 `unverified`。示例 `examples/booking` 因此补了 `server.mjs`（路由挂载），JD-02 降为 `partial`。
+- v2 每段讲稿须提供 `scriptRefs` 供报告展示「依据」，第一人称贡献表述须引用 `contribution`。简历 bullet 的 `text`、`result` 和讲稿正文命中 `candidate.avoid`，或源码层 bullet 填写 `result`，均会在前置校验中报错。**层标签必须有证据**：`source` 至少一条源码引用，`user-confirmed` 至少一条 contribution/metric；**量化数字**在 `text`、`result`、讲稿正文中出现即要求 metrics 引用（`quantifiedAfterUnit`/`quantifiedBeforeUnit` 两份白名单，刻意不含分钟/秒，避免误伤「3 分钟」）；`firstPersonClaim` 覆盖 参与/优化/完成/维护/协助 等 40 余个动词。`apply` 另要求至少一个 highlight 挂在 verified/partial 的 must 项上。
+- v2 的「求职交付物」开头是「简历项目经历（可直接复制）」：可选的 `project` 对象提供项目名/角色/时间/技术栈/仓库，渲染为干净 bullet；指标来源、口径、用户确认原话和证据 id 收在折叠的「核查版」里，HTML 用 `data-copy` + `navigator.clipboard` 一键复制（`file://` 下回退 `execCommand`）。
+- 下钻按 match 首次出现展开：每条要求的证据块只列自己的 `evidenceRefs`，其余进「该亮点的其他证据」；后续要求写「详见 JD-01」并附本条引用。
 - `schemaVersion` 不进 `quality`、不进回执、不进 stdout；回执 schema 恒为 `project-role-match.receipt/1`。`buildReceipt` 不感知版本。
 - `=1` 分支全部冻结：不加任何 warning、不改门禁、不改渲染、不改回执。新能力只能加在 `=2` 分支。
 - v1 HTML 使用冻结的 `stylesV1`，v2 HTML 使用独立的 `stylesV2Base` 和 `stylesV2`。v1 的九件 golden 由 SHA-256 清单锁定。
 - `=2` 的匹配度由 `jd.items[].level`（verified/partial/unverified/not-implemented）经固定映射表回填 `status`，模型不得手填；手填与映射不一致会报错。未证实/明确未实现的要求并入待核实。
 - `--quality standard`（默认）把结构问题记为 warnings；`--quality strict` 直接阻止写入。新报告、示例和 golden 一律使用 strict。
 - 门禁包括：category + analysis 完整、每个匹配点至少 3 道追问、分类覆盖（`coverage` 声明或 `min(3, 匹配点数)` 个不同领域）、标题唯一。追问超过 5 道只提示。
-- v2 追加 `jd-evidence` 和 `deliverables`。每条岗位要求须有结论（`verified`/`partial` 须有源码证据，`unverified`/`not-implemented` 须有源码证据或 `note`），每条主打亮点须有至少 2 处不同位置的源码证据。这两项在 standard 下记警告，在 strict 下报错。缺少简历 bullet 或追问树在两种模式下均记警告。
+- v2 追加 `jd-evidence` 和 `deliverables`。每条岗位要求须有结论（`verified`/`partial` 须有源码证据且层级自洽，`unverified`/`not-implemented` 须有源码证据或 `note`），每条主打亮点须有至少 2 处不同位置的源码证据。这两项在 standard 下记警告，在 strict 下报错。缺少简历 bullet 或追问树在 standard 下警告、strict 下报错。
 - 回执 schema 为 `project-role-match.receipt/1`。v1 记录四道 gate（citations/structure/questions/coverage），v2 在其后追加两道，共六道。两代回执均记录错误/警告、统计摘要和两个产物的 SHA-256。
 - `verify` 要求回执记录的产物路径及其实际文件都位于项目根目录的 `.project-role-match/` 下。`verify` 只证明回执记录的产物未被改动；它不重新校验源码引用，也不证明回执本身不可伪造。源码变化后需要重新分析或重新 `check`。
 - HTML 是单文件、零外部请求，内联 CSS/JS，支持深浅色和折叠问答；所有报告内容都做 HTML 转义。
+- `check --format markdown` 直接打印 `report.markdown`，供聊天交付复用同一份渲染；`write` 拒绝该参数。`--include-excerpts` 由 `verifyCitation` 保留的 `excerpt` 原文渲染（Markdown 用 `~~~` 围栏、HTML 用 `<details class="excerpt">`），v1 分支不读。
+- Markdown 结构：决策卡 → 岗位基准 → 逐条对照 → 下钻（`###` JD + `####` 七项）→ 交付物 → 待核实，开头一行目录；`--stage card` 跳过下钻与交付物。v2 的 `revision` 会追加 `git <head>（N 处未提交改动）`，v1 保持原样。
+- `scripts["5min"]` 兼容字符串或 `{opening,implementation,tradeoffs,limits,verification}` 对象；`trigger` 校验会把分段摊平后再全文匹配。
 
 ### 证据与质量约定
 
@@ -86,7 +90,7 @@ node project-role-match/bin/project-role-match.mjs verify \
 
 ## 测试与 golden
 
-- `test/cli.test.mjs`：CLI 行为、安装后副本、引用校验、质量门禁、并发、回执、verify、HTML 转义，以及 schemaVersion 2 的双模式/前置校验/来源标注
+- `test/cli.test.mjs`：CLI 行为、安装后副本、引用校验、质量门禁、并发、回执、verify、HTML 转义、`--format markdown`/`--include-excerpts`，以及 schemaVersion 2 的双模式/前置校验/来源标注
 - `test/evidence.test.mjs`：v2 证据 ID 生成、证据索引合并与引用类型解析的纯函数单测
 - `test/report-v2.test.mjs`：直接测试 v2 输入校验、证据引用解析、交付物装配和来源标注
 - `test/report-quality.test.mjs`：直接测试 v1/v2 门禁、standard/strict 的分级与计数，以及非阻断警告
