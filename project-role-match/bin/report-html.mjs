@@ -69,7 +69,8 @@ function citationLine(citation) {
     : `第 ${citation.startLine}–${citation.endLine} 行`;
 }
 
-const styles = `
+// schemaVersion 1 专用样式，已冻结。改动会导致 v1 golden 测试失败。
+const stylesV1 = `
 *, *::before, *::after { box-sizing: border-box; }
 :root {
   color-scheme: light;
@@ -614,7 +615,7 @@ try {
   if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
 } catch {}
 </script>
-<style>${styles}</style>
+<style>${stylesV1}</style>
 </head>
 <body>
 <a class="skip" href="#main">跳到正文</a>
@@ -681,7 +682,455 @@ ${gaps}
 // schemaVersion 2 — interview pack renderer (v1 renderReportHtml above untouched)
 // ---------------------------------------------------------------------------
 
-// v2-only styles kept separate from the frozen v1 `styles` constant.
+// schemaVersion 2 基础样式，可编辑。v1 使用独立的 stylesV1。
+const stylesV2Base = `
+*, *::before, *::after { box-sizing: border-box; }
+:root {
+  color-scheme: light;
+  --bg: #f6f6f3;
+  --surface: #ffffff;
+  --surface-2: #f1f2ee;
+  --text: #1d2126;
+  --muted: #626b76;
+  --border: #e1e3df;
+  --border-strong: #cfd3cc;
+  --accent: #0f766e;
+  --accent-soft: #d9efec;
+  --code-bg: #eceee9;
+  --warn: #b45309;
+  --warn-soft: #fdf3e3;
+  --shadow: 0 1px 2px rgba(24, 30, 34, .05), 0 12px 32px rgba(24, 30, 34, .06);
+  --mono: ui-monospace, SFMono-Regular, "Cascadia Code", Consolas, "Liberation Mono", monospace;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #121516;
+  --surface: #191d1f;
+  --surface-2: #202527;
+  --text: #e7e9e7;
+  --muted: #9aa4a2;
+  --border: #2b3234;
+  --border-strong: #3a4244;
+  --accent: #5eead4;
+  --accent-soft: #123a36;
+  --code-bg: #242b2d;
+  --warn: #fbbf24;
+  --warn-soft: #2a2316;
+  --shadow: none;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #121516;
+    --surface: #191d1f;
+    --surface-2: #202527;
+    --text: #e7e9e7;
+    --muted: #9aa4a2;
+    --border: #2b3234;
+    --border-strong: #3a4244;
+    --accent: #5eead4;
+    --accent-soft: #123a36;
+    --code-bg: #242b2d;
+    --warn: #fbbf24;
+    --warn-soft: #2a2316;
+    --shadow: none;
+  }
+}
+html { scroll-behavior: smooth; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-size: 16px;
+  line-height: 1.75;
+  -webkit-font-smoothing: antialiased;
+}
+a { color: var(--accent); }
+code {
+  font-family: var(--mono);
+  font-size: .9em;
+  background: var(--code-bg);
+  padding: .14em .38em;
+  border-radius: 4px;
+}
+.skip {
+  position: absolute;
+  left: 16px;
+  top: 8px;
+  z-index: 30;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  transform: translateY(-200%);
+  transition: transform .15s ease;
+}
+.skip:focus { transform: translateY(0); }
+.layout {
+  display: grid;
+  grid-template-columns: 244px minmax(0, 1fr);
+  gap: clamp(32px, 4vw, 64px);
+  width: 100%;
+  max-width: 1520px;
+  margin: 0 auto;
+  padding: 48px clamp(24px, 3vw, 56px) 88px;
+}
+.sidebar {
+  position: sticky;
+  top: 32px;
+  align-self: start;
+  max-height: calc(100vh - 64px);
+  overflow: auto;
+}
+.brand {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.brand::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  vertical-align: 1px;
+}
+.sidebar nav {
+  display: grid;
+  gap: 3px;
+  margin-top: 20px;
+}
+.sidebar nav a {
+  display: flex;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  color: var(--muted);
+  text-decoration: none;
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+.sidebar nav a:hover { color: var(--text); background: var(--surface-2); }
+.sidebar nav a span {
+  flex: none;
+  padding-top: 2px;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--accent);
+}
+.sidebar-note {
+  margin: 24px 0 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+main { min-width: 0; }
+.hero {
+  padding: 4px 0 28px;
+  margin-bottom: 24px;
+  border-bottom: 1px solid var(--border);
+}
+.eyebrow {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  letter-spacing: .16em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+h1 {
+  margin: 10px 0 0;
+  font-size: clamp(30px, 4.2vw, 46px);
+  line-height: 1.12;
+  letter-spacing: -.025em;
+}
+.hero-sub {
+  margin: 12px 0 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+.card {
+  padding: 26px 28px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+.overview-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.overview h2 { margin: 0; font-size: 20px; letter-spacing: -.01em; }
+.stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.stats strong {
+  margin-right: 3px;
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 600;
+}
+.facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 16px 24px;
+  margin: 20px 0 0;
+}
+.facts > div {
+  padding-left: 12px;
+  border-left: 2px solid var(--accent-soft);
+}
+.facts dt {
+  font-size: 11px;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.facts dd { margin: 4px 0 0; font-size: 14px; }
+.facts dd p { margin: 0; }
+.summary { display: grid; gap: 10px; margin-top: 20px; }
+.summary-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--text);
+  text-decoration: none;
+  transition: border-color .15s ease;
+}
+.summary-item:hover { border-color: var(--accent); }
+.summary-item strong { color: var(--accent); font-size: 13.5px; }
+.summary-item span { color: var(--muted); font-size: 13.5px; }
+.empty { margin: 0; color: var(--muted); }
+.details-heading {
+  margin: 36px 0 4px;
+  font-size: 12px;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.match {
+  margin-top: 20px;
+  scroll-margin-top: 24px;
+}
+.match-head { display: flex; align-items: flex-start; gap: 16px; }
+.match-index {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  font-family: var(--mono);
+  font-size: 13px;
+  color: var(--muted);
+}
+.badge {
+  display: inline-block;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: .03em;
+}
+.match h2 {
+  margin: 8px 0 0;
+  font-size: 22px;
+  line-height: 1.3;
+  letter-spacing: -.01em;
+}
+.requirement {
+  margin: 16px 0 0;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  font-size: 14px;
+}
+.requirement .label {
+  display: inline-block;
+  margin-right: 10px;
+  color: var(--muted);
+  font-size: 11px;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+.block {
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 1px dashed var(--border);
+}
+.block h3 {
+  margin: 0 0 10px;
+  font-size: 11.5px;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  color: var(--muted);
+  font-weight: 600;
+}
+.block p { margin: 0 0 10px; }
+.block p:last-child { margin-bottom: 0; }
+.block ul, .block ol { margin: 0 0 10px; padding-left: 1.4em; }
+.block li { margin: 4px 0; }
+.evidence { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.evidence li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 10px;
+  font-size: 14px;
+}
+.evidence a { color: var(--accent); text-decoration: none; font-weight: 500; }
+.evidence a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.evidence .lines { color: var(--muted); font-size: 12.5px; }
+.qa {
+  margin-top: 10px;
+  padding: 0 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+.qa summary {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 13px 0;
+  list-style: none;
+  cursor: pointer;
+  font-size: 14.5px;
+  font-weight: 500;
+}
+.qa summary::-webkit-details-marker { display: none; }
+.qa summary::after {
+  content: "+";
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 18px;
+  line-height: 1;
+}
+.qa[open] summary::after { content: "−"; }
+.qa summary .q-index {
+  flex: none;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--accent);
+}
+.qa summary .q-text { min-width: 0; }
+.qa[open] { padding-bottom: 16px; }
+.qa-answer {
+  margin-top: 2px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  font-size: 14px;
+}
+.qa-answer p:first-child { margin-top: 0; }
+.gaps {
+  margin-top: 24px;
+  padding: 22px 24px;
+  border: 0;
+  border-left: 4px solid var(--warn);
+  border-radius: 4px 12px 12px 4px;
+  background: var(--warn-soft);
+  box-shadow: none;
+}
+.gaps h2 { margin: 0 0 10px; font-size: 18px; }
+.gaps ul { margin: 0; padding-left: 1.3em; }
+.gaps li { margin: 6px 0; }
+.gaps p { margin: 0; }
+.footer {
+  margin-top: 36px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 12px;
+}
+.theme-toggle {
+  position: fixed;
+  top: 20px;
+  right: 20px;
+  z-index: 20;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+  box-shadow: var(--shadow);
+}
+.theme-toggle:hover { border-color: var(--border-strong); }
+.theme-toggle .dot {
+  width: 11px;
+  height: 11px;
+  border: 1px solid var(--text);
+  border-radius: 50%;
+  background: linear-gradient(90deg, var(--text) 50%, transparent 50%);
+}
+.theme-toggle:focus-visible, .sidebar nav a:focus-visible, .summary-item:focus-visible, .qa summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+@media (max-width: 900px) {
+  .layout { grid-template-columns: 1fr; gap: 24px; padding: 28px 18px 64px; }
+  .sidebar { position: static; max-height: none; }
+  .sidebar nav { display: flex; flex-wrap: wrap; gap: 8px; }
+  .sidebar nav a {
+    padding: 6px 10px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+  }
+  .sidebar-note { display: none; }
+  .hero { padding-right: 92px; }
+}
+@media (max-width: 560px) {
+  .card { padding: 20px; border-radius: 12px; }
+  .match-head { gap: 12px; }
+  .match-index { width: 36px; height: 36px; font-size: 12px; }
+  .match h2 { font-size: 19px; }
+  .theme-toggle { top: 12px; right: 12px; padding: 7px 10px; }
+}
+@media print {
+  .sidebar, .theme-toggle, .skip { display: none; }
+  .layout { display: block; max-width: none; padding: 0; }
+  body { background: #fff; color: #000; }
+  .card { border-color: #ccc; box-shadow: none; break-inside: avoid; }
+  .match { break-inside: auto; }
+  .gaps { background: #f7f7f7; }
+  a { color: #000; }
+  details:not([open]) > *:not(summary) { display: block; }
+  details > summary::after { content: ""; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+}
+`;
+
 const stylesV2 = `
 .decision-card {
   border-left: 4px solid var(--accent);
@@ -779,6 +1228,8 @@ const stylesV2 = `
 .bullet-list { margin: 0; padding-left: 1.2em; }
 .bullet-list li { margin: 8px 0; }
 .bullet-meta { color: var(--muted); font-size: 12px; }
+.provenance { margin-top: 4px; color: var(--muted); font-size: 12px; line-height: 1.6; }
+.provenance > div + div { margin-top: 2px; }
 .script-tabs { display: grid; gap: 10px; margin-top: 6px; }
 .script-block summary {
   cursor: pointer;
@@ -790,6 +1241,7 @@ const stylesV2 = `
 .script-block summary::-webkit-details-marker { display: none; }
 .script-block summary::before { content: "▸ "; color: var(--accent); }
 .script-block[open] summary::before { content: "▾ "; }
+.script-refs { margin-top: 6px; color: var(--muted); font-size: 12px; }
 .followup { margin: 6px 0; padding: 10px 14px; border-radius: 8px; background: var(--surface-2); font-size: 13.5px; }
 .followup .parent { color: var(--muted); font-size: 12px; }
 .followup .unknown { margin-top: 6px; color: var(--warn); }
@@ -841,19 +1293,15 @@ export function renderReportHtmlV2(report, v2) {
   ].join("");
 
   const jdRows = v2.jdItems.map((item) => {
-    const refs = item.evidenceRefs.length
-      ? `<span class="ref-list">${item.evidenceRefs.map((ref) => `<code>${escapeHtml(ref)}</code>`).join("")}</span>`
+    const refs = item.refs.length
+      ? `<span class="ref-list">${item.refs.map((ref) => `<code>${escapeHtml(ref.id)}</code>`).join("")}</span>`
       : "—";
     const must = item.priority === "must";
     return `<tr><td><code>${escapeHtml(item.id)}</code></td><td class="c-req">${renderInline(item.text)}</td><td><span class="pri${must ? "" : " pri-bonus"}">${must ? "必备" : "加分"}</span></td><td><span class="status ${statusClass(item.status)}">${escapeHtml(item.status)}</span></td><td>${refs}</td></tr>`;
   }).join("\n");
 
   const jdDetails = v2.jdItems.map((item) => {
-    const linked = [];
-    for (const [title, match] of matchByTitle) {
-      if (match.evidence.some((citation) => item.evidenceRefs.includes(evidenceIdLocal(citation)))) linked.push(title);
-    }
-    const blocks = linked.map((title) => {
+    const blocks = item.matchTitles.map((title) => {
       const match = matchByTitle.get(title);
       const analysis = match.analysis
         ? `<div class="block"><h3>执行流程</h3>${renderRichText(match.analysis.flow)}</div>
@@ -876,15 +1324,16 @@ ${blocks || '<div class="block"><h3>证据来源</h3><p class="empty">无命中�
     const bullets = (data.resumeBullets ?? []).map((bullet) => {
       const meta = bullet.layer === "user-confirmed" ? "用户确认" : "源码可证";
       const result = bullet.result ? `<br><span class="bullet-meta">量化结果：${renderInline(bullet.result)}</span>` : "";
-      return `<li>${renderRichText(bullet.text)}${result}<br><span class="bullet-meta">${meta} · ${bullet.kind === "result" ? "成果型" : "行为型"}</span></li>`;
+      const provenance = bullet.provenance.length
+        ? `<div class="provenance">${bullet.provenance.map((line) => `<div>${renderInline(line)}</div>`).join("")}</div>`
+        : "<br>";
+      return `<li>${renderRichText(bullet.text)}${result}${provenance}<span class="bullet-meta">${meta} · ${bullet.kind === "result" ? "成果型" : "行为型"}</span></li>`;
     }).join("");
-    const scripts = data.scripts
-      ? `<span class="mini-label">分时长讲稿</span><div class="script-tabs">
-<details class="script-block"><summary>1 分钟</summary><div>${renderRichText(data.scripts["1min"])}</div></details>
-<details class="script-block"><summary>3 分钟</summary><div>${renderRichText(data.scripts["3min"])}</div></details>
-<details class="script-block"><summary>5 分钟</summary><div>${renderRichText(data.scripts["5min"])}</div></details>
-</div>`
-      : "";
+    const scripts = [1, 3, 5].map((minutes) => {
+      const key = `${minutes}min`;
+      const refs = data.scriptRefs[key].map(({ id }) => `<code>${escapeHtml(id)}</code>`).join("、");
+      return `<details class="script-block"><summary>${minutes} 分钟</summary><div>${renderRichText(data.scripts[key])}</div><div class="script-refs">依据：${refs}</div></details>`;
+    }).join("\n");
     const followups = (data.followups ?? []).map((followup) => {
       const parent = data.questions?.[followup.parentIndex]?.question ?? "主问题";
       const unknown = followup.whenUnknown ? `<div class="unknown">不会时：${renderInline(followup.whenUnknown)}</div>` : "";
@@ -893,7 +1342,9 @@ ${blocks || '<div class="block"><h3>证据来源</h3><p class="empty">无命中�
     return `<article class="card deliverable" id="deliverable-${index + 1}">
 <h3>${index + 1}. ${escapeHtml(title)}</h3>
 ${bullets ? `<span class="mini-label">简历 bullet</span><ul class="bullet-list">${bullets}</ul>` : ""}
+<span class="mini-label">分时长讲稿</span><div class="script-tabs">
 ${scripts}
+</div>
 ${followups ? `<span class="mini-label">追问树</span>${followups}` : ""}
 <span class="mini-label">证据</span><ul class="evidence">${renderEvidenceList(citationByTitle.get(title) ?? [])}</ul>
 </article>`;
@@ -922,7 +1373,7 @@ try {
   if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
 } catch {}
 </script>
-<style>${styles}\n${stylesV2}</style>
+<style>${stylesV2Base}\n${stylesV2}</style>
 </head>
 <body>
 <a class="skip" href="#main">跳到正文</a>
@@ -996,8 +1447,4 @@ ${gapItems ? `<section class="gaps" id="gaps"><h2>待核实事项</h2><ul>${gapI
 </body>
 </html>
 `;
-}
-
-function evidenceIdLocal(citation) {
-  return `${citation.path}:${citation.startLine}`;
 }

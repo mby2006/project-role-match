@@ -60,6 +60,20 @@
           "数据库与数据一致性"
         ],
         "issues": []
+      },
+      {
+        "id": "jd-evidence",
+        "status": "pass",
+        "checked": 3,
+        "total": 3,
+        "issues": []
+      },
+      {
+        "id": "deliverables",
+        "status": "pass",
+        "checked": 1,
+        "total": 1,
+        "issues": []
       }
     ],
     "errors": [],
@@ -68,13 +82,13 @@
   "artifacts": {
     "markdown": {
       "path": ".project-role-match/<date>-Java-后端工程师.md",
-      "sha256": "9fba468e7ff82ec98b609159b0703310756fe656a7efe8433d69d371ce871073",
-      "bytes": 8657
+      "sha256": "01df082b9b090e3cda6d11a02c74be5bea749ab01d92f0e7bbcb0a7a76f417de",
+      "bytes": 9032
     },
     "html": {
       "path": ".project-role-match/<date>-Java-后端工程师.html",
-      "sha256": "ba69a427a2cee8b930f1b990f66c41a1b7e771530b2963e645e06f7edcf7d5a6",
-      "bytes": 29233
+      "sha256": "068d8289333f2670b2d55a6aa8c43d8eb6325f1229d00151d5d58b3b0f798b69",
+      "bytes": 30060
     }
   }
 }

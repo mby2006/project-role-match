@@ -15,11 +15,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 所有命令从仓库根目录执行。没有构建、打包或 lint 步骤，CLI 是可直接运行的零依赖 Node ESM。
 
 ```sh
-npm test                                  # CLI + golden + metadata 测试
+npm test                                  # CLI + evidence + report-v2 + report-quality + golden + frozen + metadata 测试
 node --test test/cli.test.mjs             # 只跑 CLI 测试
 node --test --test-name-pattern "strict" test/cli.test.mjs   # 只跑匹配的用例
 npm run test:golden                       # 只跑四个示例的 golden 测试
-npm run test:update-golden                # 有意修改报告/HTML/回执后刷新基线
+npm run test:update-golden                # 只刷新非冻结基线；v1 需 --force-v1
 npm run doctor                            # 检查安装后的 Skill 文件是否齐全
 npm run release:prepare -- patch          # 发版准备；也可 minor / major / x.y.z
 ```
@@ -50,22 +50,28 @@ node project-role-match/bin/project-role-match.mjs verify \
 
 `bin/project-role-match.mjs` 是唯一入口，按顺序：
 
-1. 读取输入并识别 `schemaVersion`（缺省 `1`）；`=2` 时先做字段级前置校验（jd/candidate/decision/matches 新字段、证据引用命中、匹配度映射、量化数字来源），失败即非零退出、不写文件、不进门禁、不进回执
+1. 读取输入并识别 `schemaVersion`（缺省 `1`）
 2. 校验 JSON 输入并规范化匹配点（`role/basis/scope/matches/gaps/coverage`）
 3. 逐条核对引用：文件存在、路径不越界、行号从 1 开始、摘录逐行完全匹配；换行统一为 LF
-4. 运行质量门禁（`report-quality.mjs`，四道 gate）
-5. 渲染 Markdown 和独立 HTML：`=1` 用冻结的 `renderMarkdown`/`renderReportHtml`，`=2` 用 `renderMarkdownV2`/`renderReportHtmlV2`（v2 专用样式 `stylesV2` 与 v1 的 `styles` 分离，避免改动 v1 字节）
+4. `=2` 先做字段级校验（jd/candidate/decision/matches 新字段、证据引用命中、匹配度映射、量化数字来源），校验失败即非零退出、不写文件。随后运行质量门禁（`report-quality.mjs`）
+5. 渲染 Markdown 和独立 HTML：`=1` 用冻结的 `renderMarkdown`/`renderReportHtml`，`=2` 用 `renderMarkdownV2`/`renderReportHtmlV2`
 6. `write` 时用 `open(path, "wx")` 排他创建同一序号的 `.md`、`.html`、`.receipt.json`；遇到重名时清理本轮已创建的文件并尝试下一组序号。占用三个文件名后，依次写入 Markdown、HTML 和回执。捕获到写入错误时，会关闭文件句柄并尝试清理本轮创建的文件。以 `write` 成功返回作为完成标志，回执文件在写入内容前就已创建。
 7. `verify` 时读取回执，校验 schema、质量状态、产物路径边界、文件存在性、SHA-256 和字节数
 
 关键设计：
 
+- v2 字段校验与交付物装配位于 `report-v2.mjs`，可直接对纯函数执行单测。
+- v2 证据引用在编报阶段解析为带类型的引用，JD 只接受源码证据，渲染器直接读取解析结果。
+- v2 每段讲稿须提供 `scriptRefs` 供报告展示「依据」，第一人称贡献表述须引用 `contribution`。简历 bullet 的 `text`、`result` 和讲稿正文命中 `candidate.avoid`，或源码层 bullet 填写 `result`，均会在前置校验中报错。
+- v2 的 Markdown 和 HTML 在每条简历 bullet 下展示它引用的指标来源、口径和用户确认原话。上传文档无原话时展示确认条目。
 - `schemaVersion` 不进 `quality`、不进回执、不进 stdout；回执 schema 恒为 `project-role-match.receipt/1`。`buildReceipt` 不感知版本。
 - `=1` 分支全部冻结：不加任何 warning、不改门禁、不改渲染、不改回执。新能力只能加在 `=2` 分支。
+- v1 HTML 使用冻结的 `stylesV1`，v2 HTML 使用独立的 `stylesV2Base` 和 `stylesV2`。v1 的九件 golden 由 SHA-256 清单锁定。
 - `=2` 的匹配度由 `jd.items[].level`（verified/partial/unverified/not-implemented）经固定映射表回填 `status`，模型不得手填；手填与映射不一致会报错。未证实/明确未实现的要求并入待核实。
 - `--quality standard`（默认）把结构问题记为 warnings；`--quality strict` 直接阻止写入。新报告、示例和 golden 一律使用 strict。
 - 门禁包括：category + analysis 完整、每个匹配点至少 3 道追问、分类覆盖（`coverage` 声明或 `min(3, 匹配点数)` 个不同领域）、标题唯一。追问超过 5 道只提示。
-- 回执 schema 为 `project-role-match.receipt/1`，包含四道 gate（citations/structure/questions/coverage）、错误/警告、统计摘要和两个产物的 SHA-256。
+- v2 追加 `jd-evidence` 和 `deliverables`。每条岗位要求须有结论（`verified`/`partial` 须有源码证据，`unverified`/`not-implemented` 须有源码证据或 `note`），每条主打亮点须有至少 2 处不同位置的源码证据。这两项在 standard 下记警告，在 strict 下报错。缺少简历 bullet 或追问树在两种模式下均记警告。
+- 回执 schema 为 `project-role-match.receipt/1`。v1 记录四道 gate（citations/structure/questions/coverage），v2 在其后追加两道，共六道。两代回执均记录错误/警告、统计摘要和两个产物的 SHA-256。
 - `verify` 只证明回执记录的产物未被改动；它不重新校验源码引用，也不证明回执本身不可伪造。源码变化后需要重新分析或重新 `check`。
 - HTML 是单文件、零外部请求，内联 CSS/JS，支持深浅色和折叠问答；所有报告内容都做 HTML 转义。
 
@@ -79,11 +85,16 @@ node project-role-match/bin/project-role-match.mjs verify \
 ## 测试与 golden
 
 - `test/cli.test.mjs`：CLI 行为、安装后副本、引用校验、质量门禁、并发、回执、verify、HTML 转义，以及 schemaVersion 2 的双模式/前置校验/来源标注
+- `test/evidence.test.mjs`：v2 证据 ID 生成、证据索引合并与引用类型解析的纯函数单测
+- `test/report-v2.test.mjs`：直接测试 v2 输入校验、证据引用解析、交付物装配和来源标注
+- `test/report-quality.test.mjs`：直接测试 v1/v2 门禁、standard/strict 的分级与计数，以及非阻断警告
 - `test/golden.test.mjs`：对 `booking`、`search`、`rag`、`booking-interviewpack` 四个示例跑 strict，逐字节比对 Markdown/HTML，并比对规范化后的回执
+- `test/frozen.test.mjs`：校验 v1 基线的 SHA-256、单字节篡改检测和刷新守卫
+- `test/frozen-v1.json`：记录 `booking`、`search`、`rag` 的 Markdown、HTML 和回执共九件文件的原始字节哈希
 - `test/golden-helpers.mjs`：示例注册表、临时工作区渲染、回执规范化
 - 回执在 golden 中会把 `tool.version`、`generatedAt` 和产物文件名中的日期替换为占位符；报告正文和 HTML 不含时间戳
-- `=1` 的九个 golden 已冻结，绝不能刷新；`=2` 基线（booking-interviewpack 三件套）由 `test/golden-helpers.mjs` 注册表新增项驱动，`scripts/update-golden.mjs` 与 `golden.test.mjs` 都遍历注册表，无需改动。新增基线须独立生成并在快照之后纳入 diff 审阅。
-- 只要有意改变报告文本、HTML 模板/CSS/JS 或回执结构，就必须刷新对应基线并审查 diff；但 `=1` 分支永远不刷新。
+- `npm run test:update-golden` 按注册表刷新非冻结基线，默认跳过 v1。用 `npm run test:update-golden -- --dry-run` 预览，或在 `--` 后指定示例名。新增基线须独立生成并在快照之后纳入 diff 审阅。
+- `--force-v1` 仅用于已批准的 v1 变更。此时须手动更新哈希清单并审查基线与清单的差异。有意修改 v2 报告文本、HTML 模板/CSS/JS 或回执内容时，刷新对应 v2 基线并审查差异。
 - `.gitattributes` 强制 LF；golden 测试逐字节比较，避免 Windows CRLF 漂移
 
 ## 示例

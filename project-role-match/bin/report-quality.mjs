@@ -1,8 +1,10 @@
+import { evidenceId } from "./report-evidence.mjs";
+
 const minimumQuestions = 3;
 const maximumQuestions = 5;
 const recommendedCategories = 3;
 
-export function evaluateReportQuality({ input, report, coverage, profile }) {
+export function evaluateReportQuality({ input, report, coverage, profile, schemaVersion, v2 }) {
   if (profile !== "standard" && profile !== "strict") {
     throw new Error('--quality must be "standard" or "strict".');
   }
@@ -129,11 +131,60 @@ export function evaluateReportQuality({ input, report, coverage, profile }) {
     }
   }
 
+  const qualityGates = [gates.structure, gates.questions, gates.coverage];
+  if (schemaVersion === "2") {
+    const jdEvidence = {
+      id: "jd-evidence",
+      status: "pass",
+      checked: 0,
+      total: v2.jdItems.length,
+      issues: [],
+    };
+    for (const { id, level, refs, note } of v2.jdItems) {
+      const requiresSource = level === "verified" || level === "partial";
+      if (refs?.length || (!requiresSource && note?.trim())) {
+        jdEvidence.checked += 1;
+      } else {
+        const fix = requiresSource
+          ? "has no source reference; add source evidence"
+          : "has neither a source reference nor a gap note; add evidence or explain the gap in note";
+        record(jdEvidence, severity, `jd item ${id} (${level}) ${fix} (jd-evidence)`);
+      }
+    }
+
+    const deliverables = {
+      id: "deliverables",
+      status: "pass",
+      checked: 0,
+      total: v2.decision.highlights.length,
+      issues: [],
+    };
+    for (const title of v2.decision.highlights) {
+      const match = report.matches.find((item) => item.title === title);
+      const { resumeBullets, followups } = v2.deliverablesByTitle.get(title);
+      const count = new Set(match.evidence.map(evidenceId)).size;
+      const highlight = `highlight ${JSON.stringify(title)}`;
+      if (count < 2) {
+        const noun = count === 1 ? "citation" : "citations";
+        record(deliverables, severity, `${highlight} has ${count} distinct source ${noun}; at least 2 distinct source citations required (deliverables)`);
+      } else {
+        deliverables.checked += 1;
+      }
+      if (!resumeBullets.length) {
+        record(deliverables, "warning", `${highlight} has no resume bullet; the pack promises one per highlight (deliverables)`);
+      }
+      if (!followups.length) {
+        record(deliverables, "warning", `${highlight} has no followup tree; the pack promises one per highlight (deliverables)`);
+      }
+    }
+    qualityGates.push(jdEvidence, deliverables);
+  }
+
   return {
     profile,
     ok: errors.length === 0,
     errors,
     warnings,
-    gates: [gates.structure, gates.questions, gates.coverage],
+    gates: qualityGates,
   };
 }

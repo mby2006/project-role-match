@@ -86,23 +86,23 @@
   - `text`：要求原文，单行。
   - `priority`：`"must"`（必备）或 `"plus"`（加分）。
   - `level`：`"verified"`｜`"partial"`｜`"unverified"`｜`"not-implemented"` —— 证据覆盖层级，由模型依据源码判定。**模型不填 `status`；脚本按下方映射表回填 `status`。** 若输入自带 `status` 且与映射结果不一致，报错。
-  - `evidenceRefs`：字符串数组，指向 `matches[].evidence[].id`，可为空。
-  - `note`：可选说明。
+  - `evidenceRefs`：只接受 `matches[].evidence[]` 中的源码证据 ID，格式为 `path:startLine`。ID 由脚本根据引用的路径和起始行号生成，模型应按该规则引用已有证据，不得自造 ID。`verified` 和 `partial` 至少需要一条；`unverified` 和 `not-implemented` 可留空，但留空时须在 `note` 写明缺口（strict 门禁会检查）。
+  - `note`：可选说明；`unverified` / `not-implemented` 且 `evidenceRefs` 为空时须填写缺口说明。
 
 映射表（固定常量，脚本执行）：`verified→已证实`、`partial→部分证实`、`unverified→未证实`、`not-implemented→明确未实现`。`unverified` 与 `not-implemented` 的条目会被脚本并入 `gaps`。
 
 **`candidate`**（三项字段必须存在，值可为空数组；空值触发降级）：
 
 - `level`：`"campus"`｜`"experienced"`｜`"unknown"`。
-- `contribution`：数组，用户口述经转录并确认的个人贡献。每项 `{ "id": "contrib-1", "text": "我编写了唯一约束迁移脚本", "quote": "原话", "source": "chat"|"uploaded-doc" }`。`source` 为 `chat` 时须带 `quote`。
-- `metrics`：数组，量化事实。每项 `{ "id": "metric-1", "label": "QPS", "value": "1200", "source": "自报"|"<可定位记录>", "measurement": "场景/口径/基准" }`。`source` 与 `measurement` 必填。
+- `contribution`：数组，用户口述经转录并确认的个人贡献。每项 `{ "id": "contrib-1", "text": "我编写了唯一约束迁移脚本", "quote": "原话", "source": "chat"|"uploaded-doc" }`。`source` 为 `chat` 时须带 `quote`。报告在引用该条目的 bullet 下显示原话和来源类型，上传文档无原话时显示 `text`。
+- `metrics`：数组，量化事实。每项 `{ "id": "metric-1", "label": "QPS", "value": "1200", "source": "自报"|"<可定位记录>", "measurement": "场景/口径/基准" }`。`source` 与 `measurement` 必填。报告在引用该指标的 bullet 下显示 `label`、`value`、`source` 和 `measurement`。
 - `avoid`：数组，不想讲的内容。每项 `{ "id": "avoid-1", "text": "未上线的支付模块" }`。`avoid` 只作裁剪约束，不作事实来源。
 - `rounds`：可选字符串数组，面试轮次，用于分组追问，如 `["一面·技术", "二面·项目深挖"]`。
 
 **`decision`**（决策卡）：
 
 - `conclusion`：匹配结论字符串。
-- `highlights`：1–3 个主打亮点，每个必须是某个 `matches[].title`。不足 3 个写实际数量，禁止虚构。
+- `highlights`：1–3 个主打亮点，每个必须是某个 `matches[].title`，且不得重复。不足 3 个写实际数量，禁止虚构。
 - `pitch`：一句话介绍。
 - `suitableRoles`：适合投什么岗。
 
@@ -111,17 +111,20 @@
 - `evidence[]` 每项新增 `id`（稳定引用标识，格式 `path:startLine`，由脚本确定性生成，模型无需填写）。
 - `pitch`：一句话介绍（用于决策卡下钻）。
 - `scripts`：`{ "1min": "...", "3min": "...", "5min": "..." }` 三个键必填，分时长讲稿。
+- `scriptRefs`：必填对象，键必须恰好为 `1min`、`3min`、`5min`。每个键对应至少含一条引用的字符串数组，可引用源码证据 ID（`path:startLine`）、`candidate.contribution[].id`（`contrib-*`）或 `candidate.metrics[].id`（`metric-*`）。讲稿中出现「我负责」「团队实现」等贡献表述时，该段必须引用至少一条 `contribution`。Markdown 和 HTML 均在讲稿正文后展示「依据」。
 - `resumeBullets`：数组，每项：
   - `text`：bullet 正文。
   - `layer`：`"source"`（源码可证）或 `"user-confirmed"`（用户确认）。
-  - `evidenceRefs`：字符串数组，指向 `evidence[].id` 或 `contribution[].id` / `metrics[].id`。
+  - `evidenceRefs`：字符串数组，可引用源码证据 ID（`path:startLine`）、`candidate.contribution[].id` 或 `candidate.metrics[].id`。
   - `kind`：`"result"`（成果型）或 `"behavior"`（行为型）。`kind=result` 时 `result` 必填。
   - `result`：可选，量化结果文本；出现量化数字时必须在此，并配 `metricsRefs` 指向 `candidate.metrics[]` 条目 id。
   - `metricsRefs`：可选字符串数组。
-  - 硬约束：`layer=source` 的 `text` 不得含「我/本人/团队」主语、不得含量化结果；`layer=user-confirmed` 的量化数字必须回指 `metricsRefs` 且条目存在；`kind=result` 但无 `metricsRefs` 时报「数据由用户自报，面试前请准备口径说明」提示。
+  - `layer=source` 时，`text` 禁止使用「我设计」「团队实现」等贡献表述，`result` 必须省略。`kind=result` 时须使用 `layer=user-confirmed`，并在 `metricsRefs` 中引用已有指标。
 - `followups`：数组（追问树），每项 `{ "parentIndex": 0, "question": "...", "answer": "...", "whenUnknown": "不会时怎么答" }`，`parentIndex` 落在 `questions` 下标范围内。
 
 `matches` 的公共字段（`title`/`category`/`requirement`/`finding`/`analysis`/`interview`/`questions`/`evidence`）要求与 v1 相同。`gaps` 必填（`matches` 为空时至少 1 条）。
+
+简历 bullet 的 `text`、`result` 或任一段 `scripts` 正文包含 `candidate.avoid[].text` 时，输入校验会指出字段路径和命中的原文。比较前会合并连续空白、去除首尾空白并转为小写。上述约束在 standard 和 strict 下均为硬错误。
 
 ### 通用岗位画像（无 JD 时）
 
@@ -135,7 +138,12 @@
 - 每个知识点少于 3 道面试追问（超过 5 道只提示，不阻止）
 - 分类覆盖不足：未声明 `coverage` 时至少覆盖 `min(3, 知识点数)` 个领域；声明后每个领域必须有对应知识点或写入 `gaps`
 
-标题重复在两种模式下都会拒绝。schemaVersion 2 的字段级校验在门禁之前独立进行，不进 `quality`、不进回执。引用校验或门禁失败时返回非零退出码，不写文件。
+标题重复在两种模式下都会拒绝。schemaVersion 2 的字段级校验在引用核对之后、门禁之前独立进行，不进 `quality`、不进回执。引用校验或门禁失败时返回非零退出码，不写文件。
+
+schemaVersion 2 追加两道门禁：
+
+- `jd-evidence` 要求每条岗位要求有结论。`verified` / `partial` 须有至少一条源码引用，由前置校验保证。`unverified` / `not-implemented` 须有至少一条源码引用或非空的 `note`，两者均缺失时 standard 给警告，strict 报错。`checked` 是有结论的岗位要求数，`total` 是岗位要求总数。
+- `deliverables` 只检查 `decision.highlights` 中的主打亮点。每条亮点须有至少 2 处不同位置的源码引用，按 `path:startLine` 去重。证据不足时 standard 给警告，strict 报错。缺少简历 bullet 或追问树时，两种模式均给警告。`checked` 只统计证据数量达标的亮点，`total` 是主打亮点总数。
 
 ## 输出
 
@@ -148,7 +156,7 @@
 - `schema`、`tool`、`generatedAt`、`ok`
 - `role`、`basis`、`scope`、`revision`、`declaredCoverage`
 - `summary`：`matches`、`citations`、`questions`、`categories`、`gaps`
-- `quality`：`profile`、`ok`、`gates`、`errors`、`warnings`；`gates` 依次为 `citations`、`structure`、`questions`、`coverage`，每项含 `status`（`pass`/`warn`/`fail`）、自己的计数和 `issues`
+- `quality` 含 `profile`、`ok`、`gates`、`errors`、`warnings`。v1 的 `gates` 依次为 `citations`、`structure`、`questions`、`coverage`，v2 在其后追加 `jd-evidence`、`deliverables`，共六道。每项含 `status`（`pass`/`warn`/`fail`）、自己的计数和 `issues`
 - `artifacts`：Markdown 和 HTML 的 `path`（项目根目录相对路径）、`sha256`、`bytes`
 
 回执只在 `write` 成功时写入；`check` 不写文件但返回同样的 `quality` 对象。

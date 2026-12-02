@@ -8,7 +8,7 @@
     "node": ">=20"
   },
   "scripts": {
-    "test": "node --test test/cli.test.mjs test/golden.test.mjs test/metadata.test.mjs",
+    "test": "node --test test/cli.test.mjs test/evidence.test.mjs test/report-v2.test.mjs test/report-quality.test.mjs test/golden.test.mjs test/frozen.test.mjs test/metadata.test.mjs",
     "test:golden": "node --test test/golden.test.mjs",
     "test:update-golden": "node scripts/update-golden.mjs",
     "release:prepare": "node scripts/release-prepare.mjs",

@@ -81,9 +81,17 @@ node project-role-match/bin/project-role-match.mjs write --root examples/booking
 
 新字段在**输入校验阶段**校验（早于门禁与写文件）：`jd.items[]`、`candidate` 三项与新交付物字段全有全无；缺字段时以非零退出码报错并指出具体修法，不写文件、不产生回执。`schemaVersion` 本身不写入回执或 `quality`。
 
-反编造依靠**结构约束**而非文本扫描：量化数字必须带来源与口径并挂在指标条目上，第一人称贡献必须来自你确认过的条目，匹配度由证据等级四档自动推导（模型不能自填 `status`）。每条岗位要求都必须给出证据引用或明确的缺口；标为缺口的条目只进「待核实」，不进决策卡或讲稿。未提供真实 JD 时，AI 生成的通用岗位画像会被明确标注来源，并在报告中提示补充 JD 后复核。
+**结构约束**要求量化数字挂在带来源与口径的指标条目上，第一人称贡献来自你确认过的条目，匹配度由证据等级四档自动推导（模型不能自填 `status`）。报告在成果型 bullet 下展示量化来源与口径，在引用 `contribution` 的 bullet 下展示原话和来源类型，上传文档无原话时展示确认条目。标为缺口的条目只进「待核实」，不进决策卡或讲稿。未提供真实 JD 时，AI 生成的通用岗位画像会被明确标注来源，并在报告中提示补充 JD 后复核。
 
-每次 `write` 都会落盘 `<报告名>.receipt.json`，记录四道 gate（引用、结构、追问、覆盖）的状态、`errors`、`warnings`、统计摘要，以及 Markdown/HTML 的路径、SHA-256 和字节数：
+`scriptRefs` 必须包含 `1min`、`3min`、`5min` 三个键，每段至少引用一条源码证据、贡献或指标。使用「我负责」等贡献表述时，该段必须引用 `contribution`。Markdown 和 HTML 均会在每段讲稿下展示「依据」。简历 bullet 的 `text`、`result` 或讲稿正文在归一化空白和大小写后命中 `candidate.avoid`，以及 `layer=source` 的 bullet 填写 `result`，都会在 standard 和 strict 下直接报错。
+
+v2 在四道通用 gate 之外追加 `jd-evidence` 和 `deliverables`：
+
+- 每条岗位要求必须有结论。`verified` / `partial` 须有源码证据，缺失时在输入校验阶段直接报错。`unverified` / `not-implemented` 须有源码证据或非空的 `note`，两者均缺失时 standard 给警告，strict 报错。
+- 每条主打亮点须有至少 2 处不同位置的源码证据，按 `path:startLine` 去重。证据不足时 standard 给警告，strict 报错。
+- 主打亮点缺少简历 bullet 或追问树时，两种模式均给警告，允许写入。
+
+每次 `write` 都会落盘 `<报告名>.receipt.json`，记录门禁状态、`errors`、`warnings`、统计摘要，以及 Markdown/HTML 的路径、SHA-256 和字节数。v1 记录四道 gate（引用、结构、追问、覆盖），v2 记录六道。下方是 v1 的回执示例，v2 在 `coverage` 之后追加 `jd-evidence` 和 `deliverables`。
 
 ```json
 {
@@ -121,21 +129,25 @@ node project-role-match/bin/project-role-match.mjs verify --root "<项目根目�
 
 ## 测试
 
-`npm test` 运行三组测试：
+`npm test` 运行七组测试：
 
 - `test/cli.test.mjs`：CLI 行为、安装后副本、引用校验、质量门禁、回执与 `verify`
+- `test/evidence.test.mjs`：v2 证据 ID 生成、证据索引合并与引用类型解析的纯函数单测
+- `test/report-v2.test.mjs`：直接测试 v2 输入校验、证据引用解析、交付物装配和来源标注
+- `test/report-quality.test.mjs`：直接测试 v1/v2 门禁、standard/strict 的分级与计数，以及非阻断警告
 - `test/golden.test.mjs`：对 `booking`、`search`、`rag`、`booking-interviewpack` 四个示例重新生成报告，逐字节比对 Markdown/HTML，并比对规范化后的回执
+- `test/frozen.test.mjs`：用 `test/frozen-v1.json` 校验九件 v1 基线的 SHA-256，并测试刷新守卫
 - `test/metadata.test.mjs`：Skill 的 fallback 版本与 `package.json` 一致，`package.json` 的许可证与 `LICENSE` 一致
 
 回执在比对前会把 `tool.version`、`generatedAt` 和产物文件名中的日期替换为占位符，避免时间相关字段导致基线漂移。golden 失败时会给出第一处差异行和对应的刷新命令。
 
-有意修改报告格式、HTML 样式或回执结构后，运行：
+有意修改 v2 报告格式、HTML 样式或回执内容后，单独刷新 v2 示例基线：
 
 ```sh
-npm run test:update-golden
+npm run test:update-golden -- booking-interviewpack
 ```
 
-该命令会重写**全部** golden 基线。注意 `schemaVersion: 1` 的三套基线（共 9 个文件）为兼容冻结，不得改动；若只调整 `=2` 作战包格式，应只重新生成 `booking-interviewpack` 那一套，并保持旧基线逐字节不变。只想跑 golden 测试时用 `npm run test:golden`。
+省略示例名时默认只刷新 v2 基线，v1 的三套基线由哈希清单校验。用 `npm run test:update-golden -- --dry-run` 预览更新范围。`--force-v1` 仅用于已批准的 v1 变更，此时须手动更新哈希清单并审查差异。只想跑 golden 测试时用 `npm run test:golden`。
 
 ## 发版
 

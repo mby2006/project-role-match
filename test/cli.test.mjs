@@ -428,13 +428,66 @@ test("schemaVersion 2 produces the four-section interview pack", async (t) => {
   assert.match(md, /\| JD-03 \|.*未证实/);
   assert.match(md, /本分析基于 AI 依据岗位名称生成的通用岗位画像/);
   assert.match(md, /简历 bullet[\s\S]*用户确认[\s\S]*成果型/);
+  const resultLine = "量化结果：重复预约从 3 次/日降到 0";
+  const metricLine = "量化来源（重复预约数）：3 次/日降到 0 ｜ 来源：自报 ｜ 口径：本地测试环境，改造前后各一周的人工统计";
+  const quoteLine = "已确认原话：「那个唯一约束Migration是我自己写的」（对话）";
+  assert.ok(md.includes(`  ${resultLine}\n  ${metricLine}\n  ${quoteLine}\n  （用户确认；成果型）`));
+  assert.equal([...md.matchAll(/量化来源（/g)].length, 1);
+  assert.equal([...md.matchAll(/已确认原话/g)].length, 1);
   assert.match(md, /追问树[\s\S]*不会时/);
+  assert.equal([...md.matchAll(/^依据：bookings\.mjs:2、bookings\.mjs:6、schema\.sql:5$/gm)].length, 3);
   const html = await readFile(written.htmlPath, "utf8");
   assert.match(html, /面试作战包/);
   assert.match(html, /30 秒决策卡/);
   assert.match(html, /岗位要求逐条对照/);
   assert.match(html, /status-verified/);
+  assert.ok(html.includes([
+    `${resultLine}</span>`,
+    `<div class="provenance"><div>${metricLine}</div><div>${quoteLine}</div></div>`,
+    '<span class="bullet-meta">用户确认 · 成果型</span>',
+  ].join("")));
+  assert.equal([...html.matchAll(/class="provenance"/g)].length, 1);
+  const scriptRefs = '<div class="script-refs">依据：<code>bookings.mjs:2</code>、<code>bookings.mjs:6</code>、<code>schema.sql:5</code></div>';
+  assert.equal(html.split(`${scriptRefs}</details>`).length - 1, 3);
   assert.doesNotMatch(html, /https?:\/\//);
+});
+
+test("schemaVersion 2 escapes and flattens bullet provenance", async (t) => {
+  const folder = await workspace(t);
+  const root = join(folder, "project");
+  await copyV2Project(root);
+  const manifest = await draftV2(folder, (report) => {
+    report.candidate.metrics[0].measurement = '<script>alert("m")</script>\n\t次日复核';
+    report.candidate.contribution[0].quote = "<img src=x onerror=1>\n  补充原话";
+  });
+  const written = JSON.parse((await invoke("write", root, manifest, cli, ["--quality", "strict"])).stdout);
+  const html = await readFile(written.htmlPath, "utf8");
+  assert.doesNotMatch(html, /<script>alert\("m"\)|<img src=x/);
+  assert.match(html, /口径：&lt;script&gt;alert\(&quot;m&quot;\)&lt;\/script&gt; 次日复核/);
+  assert.match(html, /已确认原话：「&lt;img src=x onerror=1&gt; 补充原话」（对话）/);
+
+  const md = await readFile(written.path, "utf8");
+  assert.match(md, /口径：&lt;script&gt;alert\("m"\)&lt;\/script&gt; 次日复核/);
+  assert.match(md, /已确认原话：「&lt;img src=x onerror=1&gt; 补充原话」（对话）/);
+});
+
+test("schemaVersion 2 uses contribution text when an uploaded document has no quote", async (t) => {
+  const folder = await workspace(t);
+  const root = join(folder, "project");
+  await copyV2Project(root);
+  const manifest = await draftV2(folder, (report) => {
+    const contribution = report.candidate.contribution[0];
+    contribution.source = "uploaded-doc";
+    delete contribution.quote;
+    const metric = report.candidate.metrics[0];
+    report.candidate.metrics.push({ ...metric, id: "metric-unused", label: "未引用指标" });
+  });
+  const written = JSON.parse((await invoke("write", root, manifest, cli, ["--quality", "strict"])).stdout);
+  for (const path of [written.path, written.htmlPath]) {
+    const content = await readFile(path, "utf8");
+    assert.match(content, /已确认条目：我编写了预约表的唯一约束迁移脚本（上传文档）/);
+    assert.doesNotMatch(content, /已确认原话|未引用指标/);
+  }
 });
 
 test("schemaVersion 2 keeps version out of stdout and receipt", async (t) => {
@@ -443,11 +496,105 @@ test("schemaVersion 2 keeps version out of stdout and receipt", async (t) => {
   await copyV2Project(root);
   const check = await invoke("check", root, v2Input, cli, ["--quality", "strict"]);
   assert.doesNotMatch(check.stdout, /schemaVersion/);
-  const written = JSON.parse((await invoke("write", root, v2Input)).stdout);
+  const written = JSON.parse((await invoke("write", root, v2Input, cli, ["--quality", "strict"])).stdout);
   const receiptText = await readFile(written.receiptPath, "utf8");
   assert.doesNotMatch(receiptText, /schemaVersion/);
   const receipt = JSON.parse(receiptText);
-  assert.deepEqual(receipt.quality.gates.map(({ id }) => id), ["citations", "structure", "questions", "coverage"]);
+  assert.deepEqual(receipt.quality.gates.map(({ id }) => id), [
+    "citations", "structure", "questions", "coverage", "jd-evidence", "deliverables",
+  ]);
+  assert.deepEqual(
+    receipt.quality.gates.slice(4).map(({ status, checked, total }) => [status, checked, total]),
+    [["pass", 3, 3], ["pass", 1, 1]],
+  );
+});
+
+test("schemaVersion 2 rejects highlights with fewer than two distinct citations", async (t) => {
+  const folder = await workspace(t);
+  const title = "接口入口与参数校验";
+  const draftHighlight = (duplicateCitation = false) => draftV2(folder, (report) => {
+    const original = report.matches[0];
+    const evidence = original.evidence.slice(0, 1);
+    if (duplicateCitation) evidence.push(evidence[0]);
+    report.matches.push({ ...original, title, evidence });
+    report.decision.highlights = [title];
+  });
+
+  const manifest = await draftHighlight();
+  await assert.rejects(invoke("check", example, manifest, cli, ["--quality", "strict"]), (error) => {
+    assert.ok(error.stderr.includes(title));
+    assert.match(error.stderr, /at least 2 distinct/);
+    return true;
+  });
+
+  const duplicate = await draftHighlight(true);
+  const { stdout } = await invoke("check", example, duplicate, cli, ["--quality", "standard"]);
+  const { quality } = JSON.parse(stdout);
+  assert.equal(quality.ok, true);
+  const gate = quality.gates.find(({ id }) => id === "deliverables");
+  assert.deepEqual([gate.status, gate.checked, gate.total], ["warn", 0, 1]);
+  assert.match(quality.warnings.join("\n"), /at least 2 distinct/);
+});
+
+test("schemaVersion 2 requires a gap note for unverified items without evidence", async (t) => {
+  const folder = await workspace(t);
+  const manifest = await draftV2(folder, (report) => {
+    const item = report.jd.items.find(({ id }) => id === "JD-03");
+    delete item.note;
+  });
+  await assert.rejects(invoke("check", example, manifest, cli, ["--quality", "strict"]), (error) => {
+    assert.match(error.stderr, /JD-03 \(unverified\).*gap note/);
+    return true;
+  });
+
+  const { stdout } = await invoke("check", example, manifest, cli, ["--quality", "standard"]);
+  const { quality } = JSON.parse(stdout);
+  assert.equal(quality.ok, true);
+  assert.match(quality.warnings.join("\n"), /gap note/);
+  const gate = quality.gates.find(({ id }) => id === "jd-evidence");
+  assert.deepEqual([gate.status, gate.checked, gate.total], ["warn", 2, 3]);
+});
+
+test("schemaVersion 2 warns when a highlight lacks bullets or followups", async (t) => {
+  const folder = await workspace(t);
+  const root = join(folder, "project");
+  await copyV2Project(root);
+  const manifest = await draftV2(folder, (report) => {
+    report.matches[0].resumeBullets = [];
+    report.matches[0].followups = [];
+  });
+  const written = JSON.parse((await invoke("write", root, manifest, cli, ["--quality", "strict"])).stdout);
+  const { quality } = JSON.parse(await readFile(written.receiptPath, "utf8"));
+  assert.equal(quality.ok, true);
+  const warnings = quality.warnings.join("\n");
+  assert.match(warnings, /resume bullet/);
+  assert.match(warnings, /followup tree/);
+  const gate = quality.gates.find(({ id }) => id === "deliverables");
+  assert.deepEqual([gate.status, gate.checked, gate.total], ["warn", 1, 1]);
+});
+
+test("schemaVersion 2 validates fields before quality gates", async (t) => {
+  const folder = await workspace(t);
+  const manifest = await draftV2(folder, (report) => {
+    delete report.decision;
+    delete report.matches[0].category;
+  });
+  await assert.rejects(invoke("check", example, manifest, cli, ["--quality", "strict"]), (error) => {
+    assert.match(error.stderr, /decision is required/);
+    assert.doesNotMatch(error.stderr, /Quality gate failed/);
+    return true;
+  });
+});
+
+test("schemaVersion 2 rejects duplicate highlights", async (t) => {
+  const folder = await workspace(t);
+  const manifest = await draftV2(folder, (report) => {
+    report.decision.highlights = ["防止重复预约", "防止重复预约"];
+  });
+  await assert.rejects(invoke("check", example, manifest), (error) => {
+    assert.match(error.stderr, /decision\.highlights\[1\] duplicates/);
+    return true;
+  });
 });
 
 test("schemaVersion 2 rejects missing required fields before quality gates", async (t) => {
@@ -484,6 +631,62 @@ test("schemaVersion 2 refuses a hand-set status that disagrees with evidence lev
     invoke("check", example, manifest),
     /status must not be hand-set/,
   );
+});
+
+test("schemaVersion 2 requires source evidence for verified and partial JD items", async (t) => {
+  const folder = await workspace(t);
+  for (const level of ["verified", "partial"]) {
+    const manifest = await draftV2(folder, (report) => {
+      report.jd.items[0].level = level;
+      report.jd.items[0].evidenceRefs = [];
+    });
+    await assert.rejects(invoke("check", example, manifest), (error) => {
+      assert.match(error.stderr, /schemaVersion 2 input error:/);
+      assert.match(error.stderr, /source/i);
+      assert.ok(error.stderr.includes(level));
+      return true;
+    });
+  }
+});
+
+test("schemaVersion 2 rejects metrics in JD evidence references", async (t) => {
+  const folder = await workspace(t);
+  const manifest = await draftV2(folder, (report) => {
+    report.jd.items[2].evidenceRefs = ["metric-1"];
+  });
+  await assert.rejects(invoke("check", example, manifest), (error) => {
+    assert.match(error.stderr, /schemaVersion 2 input error:/);
+    assert.match(error.stderr, /source/i);
+    return true;
+  });
+});
+
+test("schemaVersion 2 rejects unknown JD evidence references", async (t) => {
+  const folder = await workspace(t);
+  const manifest = await draftV2(folder, (report) => {
+    report.jd.items[0].evidenceRefs = ["nope.mjs:1"];
+  });
+  await assert.rejects(invoke("check", example, manifest), (error) => {
+    assert.match(error.stderr, /schemaVersion 2 input error:/);
+    assert.match(error.stderr, /unknown/i);
+    return true;
+  });
+});
+
+test("schemaVersion 2 writes deliverables for match titles with surrounding spaces", async (t) => {
+  const folder = await workspace(t);
+  const root = join(folder, "project");
+  await copyV2Project(root);
+  const manifest = await draftV2(folder, (report) => {
+    report.matches[0].title = " 防止重复预约 ";
+    report.decision.highlights = ["防止重复预约"];
+  });
+  const written = JSON.parse((await invoke("write", root, manifest, cli, ["--quality", "strict"])).stdout);
+  for (const path of [written.path, written.htmlPath]) {
+    const content = await readFile(path, "utf8");
+    assert.match(content, /防止重复预约/);
+    assert.doesNotMatch(content, /undefined/);
+  }
 });
 
 test("a user-provided JD is labelled as such, not a generic baseline", async (t) => {

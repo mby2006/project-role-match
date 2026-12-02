@@ -12,9 +12,9 @@ const cli = join(skill, "bin", "project-role-match.mjs");
 
 export const goldenDir = fileURLToPath(new URL("./golden/", import.meta.url));
 export const goldenExamples = [
-  { name: "booking", project: "booking", input: "booking-report.json" },
-  { name: "search", project: "search", input: "search-report.json" },
-  { name: "rag", project: "rag", input: "rag-report.json" },
+  { name: "booking", project: "booking", input: "booking-report.json", frozen: true },
+  { name: "search", project: "search", input: "search-report.json", frozen: true },
+  { name: "rag", project: "rag", input: "rag-report.json", frozen: true },
   { name: "booking-interviewpack", project: "booking", input: "booking-interviewpack-report.json" },
 ];
 
