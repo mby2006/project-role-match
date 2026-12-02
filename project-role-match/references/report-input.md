@@ -97,7 +97,6 @@
 - `contribution`：数组，用户口述经转录并确认的个人贡献。每项 `{ "id": "contrib-1", "text": "我编写了唯一约束迁移脚本", "quote": "原话", "source": "chat"|"uploaded-doc" }`。`source` 为 `chat` 时须带 `quote`。报告在引用该条目的 bullet 下显示原话和来源类型，上传文档无原话时显示 `text`。
 - `metrics`：数组，量化事实。每项 `{ "id": "metric-1", "label": "QPS", "value": "1200", "source": "自报"|"<可定位记录>", "measurement": "场景/口径/基准" }`。`source` 与 `measurement` 必填。报告在引用该指标的 bullet 下显示 `label`、`value`、`source` 和 `measurement`。
 - `avoid`：数组，不想讲的内容。每项 `{ "id": "avoid-1", "text": "未上线的支付模块" }`。`avoid` 只作裁剪约束，不作事实来源。
-- `rounds`：可选字符串数组，面试轮次，用于分组追问，如 `["一面·技术", "二面·项目深挖"]`。
 
 **`decision`**（决策卡）：
 
@@ -108,10 +107,12 @@
 
 ### matches[] 在 v1 基础上新增
 
+`decision.highlights` 中的匹配点必填 `pitch`、`scripts` 和 `scriptRefs`。其他匹配点可省略这三个字段，`scripts` 与 `scriptRefs` 须同时提供或同时省略。
+
 - `evidence[]` 每项新增 `id`（稳定引用标识，格式 `path:startLine`，由脚本确定性生成，模型无需填写）。
 - `pitch`：一句话介绍（用于决策卡下钻）。
 - `scripts`：`{ "1min": "...", "3min": "...", "5min": "..." }` 三个键必填，分时长讲稿。
-- `scriptRefs`：必填对象，键必须恰好为 `1min`、`3min`、`5min`。每个键对应至少含一条引用的字符串数组，可引用源码证据 ID（`path:startLine`）、`candidate.contribution[].id`（`contrib-*`）或 `candidate.metrics[].id`（`metric-*`）。讲稿中出现「我负责」「团队实现」等贡献表述时，该段必须引用至少一条 `contribution`。Markdown 和 HTML 均在讲稿正文后展示「依据」。
+- `scriptRefs`：对象，键必须恰好为 `1min`、`3min`、`5min`。每个键对应至少含一条引用的字符串数组，可引用源码证据 ID（`path:startLine`）、`candidate.contribution[].id`（`contrib-*`）或 `candidate.metrics[].id`（`metric-*`）。讲稿中出现「我负责」「团队实现」等贡献表述时，该段必须引用至少一条 `contribution`。Markdown 和 HTML 均在讲稿正文后展示「依据」。
 - `resumeBullets`：数组，每项：
   - `text`：bullet 正文。
   - `layer`：`"source"`（源码可证）或 `"user-confirmed"`（用户确认）。
@@ -164,3 +165,5 @@ schemaVersion 2 追加两道门禁：
 ### 校验回执
 
 `verify --root <项目根目录> --receipt <回执路径|->` 读取回执，重新计算 Markdown 和 HTML 的 SHA-256 与字节数，并检查回执 schema、产物是否缺失及路径边界。成功时输出每个产物的 `status: "match"`、预期/实际哈希和字节数；文件缺失、被修改、路径越界或 schema 不匹配时返回非零退出码并列出原因。`--receipt -` 从标准输入读取回执。
+
+两个产物的相对路径均须以 `.project-role-match/` 开头，解析后的文件也须位于该目录下。

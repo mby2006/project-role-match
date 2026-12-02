@@ -54,7 +54,9 @@ export function buildReceipt({ root, report, toolVersion, paths }) {
 
 function validArtifactPath(path) {
   if (typeof path !== "string" || !path || /[\\:\u0000-\u001F]/.test(path)) return false;
-  return path.split("/").every(
+  const segments = path.split("/");
+  if (segments.length < 2 || segments[0] !== ".project-role-match") return false;
+  return segments.every(
     (segment) =>
       segment && segment !== "." && segment !== ".." && segment.toLowerCase() !== ".git",
   );
@@ -68,7 +70,7 @@ async function verifyArtifact(root, kind, artifact, issues) {
   }
   const { path, sha256: expectedSha256, bytes: expectedBytes } = artifact;
   if (!validArtifactPath(path)) {
-    issues.push(`${label} has an invalid project-relative path: ${JSON.stringify(path)}`);
+    issues.push(`${label} has an invalid project-relative path: ${JSON.stringify(path)} (must be under .project-role-match/).`);
     return { path, status: "invalid" };
   }
   if (typeof expectedSha256 !== "string" || !/^[0-9a-f]{64}$/i.test(expectedSha256)) {

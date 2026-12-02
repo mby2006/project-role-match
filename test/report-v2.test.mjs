@@ -59,6 +59,29 @@ const invalidInputs = [
     error: /not any matches/,
   },
   {
+    name: "a highlight without a pitch",
+    mutate: (input) => { delete input.matches[0].pitch; },
+    error: /matches\[0\]\.pitch must be a non-empty string/,
+  },
+  {
+    name: "a highlight without scripts or scriptRefs",
+    mutate: (input) => {
+      delete input.matches[0].scripts;
+      delete input.matches[0].scriptRefs;
+    },
+    error: /matches\[0\]\.scripts is required/,
+  },
+  {
+    name: "scripts without scriptRefs on a non-highlight",
+    mutate: (input) => { input.matches.push({ title: "预约细节", scripts: input.matches[0].scripts }); },
+    error: /matches\[1\]\.scriptRefs is required.*when scripts is provided/,
+  },
+  {
+    name: "scriptRefs without scripts on a non-highlight",
+    mutate: (input) => { input.matches.push({ title: "预约细节", scriptRefs: input.matches[0].scriptRefs }); },
+    error: /matches\[1\]\.scripts is required.*when scriptRefs is provided/,
+  },
+  {
     name: "missing scriptRefs",
     mutate: (input) => { delete input.matches[0].scriptRefs; },
     error: /matches\[0\]\.scriptRefs is required and must be an object/,
@@ -146,6 +169,18 @@ test("v2 resolves JD evidence and assembles both provenance sources for a result
   assert.equal(provenance.length, 2);
   assert.match(provenance[0], /量化来源（重复预约数）/);
   assert.match(provenance[1], /已确认原话/);
+});
+
+test("v2 accepts a non-highlight without pitch, scripts or scriptRefs", () => {
+  const input = structuredClone(example);
+  const title = "预约细节";
+  const { evidence, questions } = input.matches[0];
+  input.matches.push({ title, evidence, questions });
+  const normalized = { ...report, matches: [...report.matches, { ...report.matches[0], title }] };
+  const validated = validateV2Input(input, normalized);
+  assert.deepEqual(validated.deliverables[1], {
+    pitch: undefined, scripts: undefined, scriptRefs: undefined, resumeBullets: [], followups: [],
+  });
 });
 
 test("v2 keeps typed script references from the complete example in render data", () => {

@@ -14,6 +14,7 @@ const reportDirectory = ".project-role-match";
 const excludedDirectories = new Set([reportDirectory, ".git"]);
 
 const usage = `Usage:
+  node project-role-match.mjs --version | -v
   node project-role-match.mjs doctor
   node project-role-match.mjs check --root <project-root> --input <report.json|-> [--quality standard|strict]
   node project-role-match.mjs write --root <project-root> --input <report.json|-> [--quality standard|strict]
@@ -150,9 +151,11 @@ function renderMarkdownV2(report, v2) {
     ...report.gaps.map((gap) => `- ${gap.replaceAll("\n", "\n  ")}`),
   ];
 
+  const cell = (value) => String(value).replaceAll("|", "\\|");
   const jdRows = v2.jdItems.map((item) => {
     const refs = item.refs.length ? item.refs.map((ref) => ref.id).join("、") : "—";
-    return `| ${item.id} | ${item.text} | ${item.priority === "must" ? "必备" : "加分"} | ${item.status} | ${refs} |`;
+    const cells = [item.id, item.text, item.priority === "must" ? "必备" : "加分", item.status, refs];
+    return `| ${cells.map(cell).join(" | ")} |`;
   });
 
   const jdDetails = v2.jdItems.map((item) => {
@@ -183,9 +186,7 @@ function renderMarkdownV2(report, v2) {
       parts.push(`#### 简历 bullet\n\n${data.resumeBullets.map((bullet) => {
         const layer = bullet.layer === "user-confirmed" ? "用户确认" : "源码可证";
         const result = bullet.result ? `\n  量化结果：${bullet.result}` : "";
-        const provenance = bullet.provenance.map((line) =>
-          `\n  ${line.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")}`,
-        ).join("");
+        const provenance = bullet.provenance.map((line) => `\n  ${line}`).join("");
         return `- ${bullet.text}${result}${provenance}\n  （${layer}；${bullet.kind === "result" ? "成果型" : "行为型"}）`;
       }).join("\n")}`);
     }
@@ -342,10 +343,13 @@ async function resolveToolVersion() {
     const packageJson = JSON.parse(
       await readFile(new URL("../../package.json", import.meta.url), "utf8"),
     );
-    return typeof packageJson.version === "string" ? packageJson.version : fallbackToolVersion;
+    if (packageJson.name === "project-role-match" && typeof packageJson.version === "string") {
+      return packageJson.version;
+    }
   } catch {
-    return fallbackToolVersion;
+    // Installed copies may not have the repository's package.json.
   }
+  return fallbackToolVersion;
 }
 
 async function saveReport(root, report, toolVersion) {
@@ -401,6 +405,10 @@ async function saveReport(root, report, toolVersion) {
 async function main([command, ...args]) {
   if (!command || command === "--help" || command === "-h") {
     console.log(usage);
+    return;
+  }
+  if ((command === "--version" || command === "-v") && args.length === 0) {
+    console.log(await resolveToolVersion());
     return;
   }
   if (command === "doctor" && args.length === 0) {

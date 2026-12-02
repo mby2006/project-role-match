@@ -119,10 +119,6 @@ function validateV2Input(input, report) {
     const match = avoidTerms.find((term) => normalized.includes(term.normalized));
     if (match) v2Error(`${field} contains excluded candidate.avoid text ${JSON.stringify(match.text)}.`);
   };
-  const rounds = candidate.rounds === undefined ? [] : v2Array(candidate.rounds, "candidate.rounds").map(
-    (raw, index) => v2Text(raw, `candidate.rounds[${index}]`, { singleLine: true }),
-  );
-
   const decision = input.decision;
   if (!decision || typeof decision !== "object" || Array.isArray(decision)) {
     v2Error("decision is required and must be an object.");
@@ -139,12 +135,12 @@ function validateV2Input(input, report) {
 
   const rawMatches = v2Array(input.matches, "matches");
   const knownTitles = new Set(rawMatches.map((match, index) => v2Text(match?.title, `matches[${index}].title`, { singleLine: true })));
-  const seenHighlights = new Set();
+  const highlightTitles = new Set();
   for (const [index, highlight] of decisionData.highlights.entries()) {
-    if (seenHighlights.has(highlight)) {
+    if (highlightTitles.has(highlight)) {
       v2Error(`decision.highlights[${index}] duplicates ${JSON.stringify(highlight)}; list each highlight once.`);
     }
-    seenHighlights.add(highlight);
+    highlightTitles.add(highlight);
     if (!knownTitles.has(highlight)) {
       v2Error(`decision.highlights contains ${JSON.stringify(highlight)} which is not any matches[].title.`);
     }
@@ -160,35 +156,40 @@ function validateV2Input(input, report) {
 
   const deliverables = rawMatches.map((match, index) => {
     const field = `matches[${index}]`;
-    v2Text(match.pitch, `${field}.pitch`);
-    const scripts = match.scripts;
-    if (!scripts || typeof scripts !== "object" || Array.isArray(scripts)) {
-      v2Error(`${field}.scripts is required and must be an object with 1min/3min/5min.`);
-    }
-    for (const key of scriptKeys) v2Text(scripts[key], `${field}.scripts.${key}`);
+    const title = v2Text(match.title, `${field}.title`, { singleLine: true });
+    const isHighlight = highlightTitles.has(title);
+    const { pitch, scripts, scriptRefs: rawScriptRefs } = match;
+    if (isHighlight || pitch !== undefined) v2Text(pitch, `${field}.pitch`);
 
-    const rawScriptRefs = match.scriptRefs;
-    const refsField = `${field}.scriptRefs`;
-    if (!rawScriptRefs || typeof rawScriptRefs !== "object" || Array.isArray(rawScriptRefs)) {
-      v2Error(`${refsField} is required and must be an object with 1min/3min/5min.`);
-    }
-    for (const key of Object.keys(rawScriptRefs)) {
-      if (!scriptKeys.includes(key)) {
-        v2Error(`${refsField} contains unexpected key ${JSON.stringify(key)}; use only 1min/3min/5min.`);
+    let scriptRefs;
+    if (isHighlight || scripts !== undefined || rawScriptRefs !== undefined) {
+      if (!scripts || typeof scripts !== "object" || Array.isArray(scripts)) {
+        v2Error(`${field}.scripts is required and must be an object with 1min/3min/5min for highlights or when scriptRefs is provided.`);
       }
-    }
-    const scriptRefs = {};
-    for (const key of scriptKeys) {
-      const refPath = `${refsField}.${key}`;
-      const refs = resolveV2Refs(
-        v2Array(rawScriptRefs[key], refPath, 1), kindsById, sourceIndex, deliverableKinds, refPath,
-      );
-      const scriptField = `${field}.scripts.${key}`;
-      if (firstPersonClaim.test(scripts[key]) && !refs.some(({ kind }) => kind === "contribution")) {
-        v2Error(`${scriptField} uses a first-person contributor claim; add a contribution reference to ${refPath} or use third person.`);
+      for (const key of scriptKeys) v2Text(scripts[key], `${field}.scripts.${key}`);
+
+      const refsField = `${field}.scriptRefs`;
+      if (!rawScriptRefs || typeof rawScriptRefs !== "object" || Array.isArray(rawScriptRefs)) {
+        v2Error(`${refsField} is required and must be an object with 1min/3min/5min when scripts is provided.`);
       }
-      checkAvoid(scripts[key], scriptField);
-      scriptRefs[key] = refs;
+      for (const key of Object.keys(rawScriptRefs)) {
+        if (!scriptKeys.includes(key)) {
+          v2Error(`${refsField} contains unexpected key ${JSON.stringify(key)}; use only 1min/3min/5min.`);
+        }
+      }
+      scriptRefs = {};
+      for (const key of scriptKeys) {
+        const refPath = `${refsField}.${key}`;
+        const refs = resolveV2Refs(
+          v2Array(rawScriptRefs[key], refPath, 1), kindsById, sourceIndex, deliverableKinds, refPath,
+        );
+        const scriptField = `${field}.scripts.${key}`;
+        if (firstPersonClaim.test(scripts[key]) && !refs.some(({ kind }) => kind === "contribution")) {
+          v2Error(`${scriptField} uses a first-person contributor claim; add a contribution reference to ${refPath} or use third person.`);
+        }
+        checkAvoid(scripts[key], scriptField);
+        scriptRefs[key] = refs;
+      }
     }
 
     const resumeBullets = v2Array(match.resumeBullets ?? [], `${field}.resumeBullets`);
@@ -235,7 +236,7 @@ function validateV2Input(input, report) {
       v2Text(raw.answer, `${ff}.answer`);
       if (raw.whenUnknown !== undefined) v2Text(raw.whenUnknown, `${ff}.whenUnknown`);
     });
-    return { pitch: match.pitch, scripts, scriptRefs, resumeBullets, followups };
+    return { pitch, scripts, scriptRefs, resumeBullets, followups };
   });
   const resolvedJdItems = jdItems.map(({ evidenceRefs, ...item }, index) => {
     const field = `jd.items[${index}].evidenceRefs`;
@@ -249,7 +250,7 @@ function validateV2Input(input, report) {
   });
 
   return {
-    jdSource, jdLabel, jdItems: resolvedJdItems, cLevel, contribution, metrics, avoid, rounds,
+    jdSource, jdLabel, jdItems: resolvedJdItems, cLevel, contribution, metrics, avoid,
     decision: decisionData, deliverables,
   };
 }

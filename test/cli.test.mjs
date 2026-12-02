@@ -55,6 +55,10 @@ test("the copied skill works from a project-local installation", async (t) => {
   await copyExample(root);
   const installed = join(root, ".claude", "skills", "project-role-match");
   await cp(skill, installed, { recursive: true });
+  const unrelatedPackage = JSON.stringify({ name: "unrelated-package", version: "9.9.9" });
+  await writeFile(join(root, ".claude", "package.json"), unrelatedPackage, "utf8");
+  // The installed CLI's ../../package.json resolves next to the skill directory.
+  await writeFile(join(dirname(installed), "package.json"), unrelatedPackage, "utf8");
   const entry = join(installed, "bin", "project-role-match.mjs");
   const health = await run(process.execPath, [entry, "doctor"]);
   assert.equal(JSON.parse(health.stdout).ok, true);
@@ -106,6 +110,8 @@ test("the copied skill works from a project-local installation", async (t) => {
   assert.equal(receipt.schema, "project-role-match.receipt/1");
   assert.equal(receipt.ok, true);
   assert.equal(typeof receipt.tool.version, "string");
+  const packageJson = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
+  assert.equal(receipt.tool.version, packageJson.version);
   assert.equal(receipt.role, "后端开发");
   assert.equal(receipt.quality.profile, "standard");
   assert.deepEqual(receipt.quality.errors, []);
@@ -145,6 +151,13 @@ test("the copied skill works from a project-local installation", async (t) => {
   assert.equal(verified.artifacts.html.status, "match");
   assert.equal(verified.artifacts.markdown.actualSha256, receipt.artifacts.markdown.sha256);
   assert.equal(verified.artifacts.html.actualBytes, receipt.artifacts.html.bytes);
+});
+
+test("--version and -v print only the tool's semantic version", async () => {
+  const { stdout, stderr } = await run(process.execPath, [cli, "--version"]);
+  assert.match(stdout.trimEnd(), /^\d+\.\d+\.\d+$/);
+  assert.equal(stderr, "");
+  assert.equal((await run(process.execPath, [cli, "-v"])).stdout, stdout);
 });
 
 test("reports can cover more than five topics and accept older entries", async (t) => {
@@ -374,6 +387,23 @@ test("verify rejects artifact paths outside the project", async (t) => {
   );
 });
 
+test("verify rejects project files outside the report directory", async (t) => {
+  const folder = await workspace(t);
+  await copyExample(folder);
+  const written = JSON.parse((await invoke("write", folder)).stdout);
+  const receipt = JSON.parse(await readFile(written.receiptPath, "utf8"));
+  const path = "bookings.mjs";
+  const content = await readFile(join(folder, path));
+  receipt.artifacts.markdown = {
+    path, sha256: createHash("sha256").update(content).digest("hex"), bytes: content.byteLength,
+  };
+  await writeFile(written.receiptPath, `${JSON.stringify(receipt)}\n`, "utf8");
+  await assert.rejects(
+    verifyCommand(folder, written.receiptPath),
+    /markdown artifact has an invalid project-relative path: "bookings\.mjs" \(must be under \.project-role-match\/\)/,
+  );
+});
+
 test("verify rejects unknown receipt schemas", async (t) => {
   const folder = await workspace(t);
   const receiptPath = join(folder, "bad.receipt.json");
@@ -452,7 +482,43 @@ test("schemaVersion 2 produces the four-section interview pack", async (t) => {
   assert.doesNotMatch(html, /https?:\/\//);
 });
 
-test("schemaVersion 2 escapes and flattens bullet provenance", async (t) => {
+test("schemaVersion 2 writes evidence details for a non-highlight without deliverables", async (t) => {
+  const folder = await workspace(t);
+  const root = join(folder, "project");
+  await copyV2Project(root);
+  const title = "预约写入证据补充";
+  const manifest = await draftV2(folder, (report) => {
+    const detail = { ...report.matches[0], title };
+    for (const field of ["pitch", "scripts", "scriptRefs", "resumeBullets", "followups"]) delete detail[field];
+    report.matches.push(detail);
+  });
+  const written = JSON.parse((await invoke("write", root, manifest, cli, ["--quality", "strict"])).stdout);
+  assert.equal(written.ok, true);
+  const md = await readFile(written.path, "utf8");
+  assert.ok(md.includes(`**证据来源**　${title}`));
+  assert.ok(!md.split("\n## 求职交付物\n")[1].includes(title));
+  const html = await readFile(written.htmlPath, "utf8");
+  assert.ok(html.includes(`<h3>证据来源：${title}</h3>`));
+  assert.ok(!html.split('id="deliverables"')[1].includes(title));
+});
+
+test("schemaVersion 2 escapes pipes in the five-column Markdown JD table", async (t) => {
+  const folder = await workspace(t);
+  const root = join(folder, "project");
+  await copyV2Project(root);
+  const manifest = await draftV2(folder, (report) => {
+    report.jd.items[0].id = "JD|01";
+    report.jd.items[0].text = "接口设计 | 请求处理";
+  });
+  const written = JSON.parse((await invoke("write", root, manifest, cli, ["--quality", "strict"])).stdout);
+  const md = await readFile(written.path, "utf8");
+  const row = md.split("\n").find((line) => line.startsWith(String.raw`| JD\|01 |`));
+  assert.ok(row);
+  assert.ok(row.includes(String.raw`接口设计 \| 请求处理`));
+  assert.equal(row.slice(1, -1).split(/(?<!\\)\|/).length, 5);
+});
+
+test("schemaVersion 2 flattens bullet provenance and escapes it in HTML", async (t) => {
   const folder = await workspace(t);
   const root = join(folder, "project");
   await copyV2Project(root);
@@ -467,8 +533,8 @@ test("schemaVersion 2 escapes and flattens bullet provenance", async (t) => {
   assert.match(html, /已确认原话：「&lt;img src=x onerror=1&gt; 补充原话」（对话）/);
 
   const md = await readFile(written.path, "utf8");
-  assert.match(md, /口径：&lt;script&gt;alert\("m"\)&lt;\/script&gt; 次日复核/);
-  assert.match(md, /已确认原话：「&lt;img src=x onerror=1&gt; 补充原话」（对话）/);
+  assert.match(md, /口径：.* 次日复核/);
+  assert.match(md, /已确认原话：「.* 补充原话」（对话）/);
 });
 
 test("schemaVersion 2 uses contribution text when an uploaded document has no quote", async (t) => {

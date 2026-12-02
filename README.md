@@ -79,7 +79,7 @@ node project-role-match/bin/project-role-match.mjs write --root examples/booking
 
 ### schemaVersion 2（作战包）
 
-新字段在**输入校验阶段**校验（早于门禁与写文件）：`jd.items[]`、`candidate` 三项与新交付物字段全有全无；缺字段时以非零退出码报错并指出具体修法，不写文件、不产生回执。`schemaVersion` 本身不写入回执或 `quality`。
+`jd.items[]`、`candidate` 三项和交付物字段在门禁与写文件前进行**输入校验**。缺少必填字段时以非零退出码报错并指出字段。`decision.highlights` 中的匹配点必填 `pitch`、`scripts` 和 `scriptRefs`，其他匹配点可省略这三个字段。`scripts` 与 `scriptRefs` 须同时提供或同时省略。`schemaVersion` 本身不写入回执或 `quality`。
 
 **结构约束**要求量化数字挂在带来源与口径的指标条目上，第一人称贡献来自你确认过的条目，匹配度由证据等级四档自动推导（模型不能自填 `status`）。报告在成果型 bullet 下展示量化来源与口径，在引用 `contribution` 的 bullet 下展示原话和来源类型，上传文档无原话时展示确认条目。标为缺口的条目只进「待核实」，不进决策卡或讲稿。未提供真实 JD 时，AI 生成的通用岗位画像会被明确标注来源，并在报告中提示补充 JD 后复核。
 
@@ -126,6 +126,8 @@ node project-role-match/bin/project-role-match.mjs verify --root "<项目根目�
 ```
 
 成功时返回两个产物的 `status: "match"`、预期/实际 SHA-256 和字节数；文件缺失、被修改、路径越界或 schema 不匹配时返回非零退出码并列出具体原因。
+
+两个产物的路径均须以 `.project-role-match/` 开头，解析后的文件也须位于项目根目录的该子目录下。
 
 ## 测试
 

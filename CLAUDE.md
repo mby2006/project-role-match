@@ -21,6 +21,7 @@ node --test --test-name-pattern "strict" test/cli.test.mjs   # 只跑匹配的�
 npm run test:golden                       # 只跑四个示例的 golden 测试
 npm run test:update-golden                # 只刷新非冻结基线；v1 需 --force-v1
 npm run doctor                            # 检查安装后的 Skill 文件是否齐全
+node project-role-match/bin/project-role-match.mjs --version  # 输出工具版本
 npm run release:prepare -- patch          # 发版准备；也可 minor / major / x.y.z
 ```
 
@@ -43,7 +44,7 @@ node project-role-match/bin/project-role-match.mjs verify \
 
 - 仓库根目录：README、CHANGELOG、LICENSE、`llms.txt`、测试、示例、脚本、`package.json`
 - `project-role-match/`：真正被安装的 Skill，只包含 `SKILL.md`、`LICENSE`、`bin/`、`references/`
-- 安装器只复制内层目录，因此 **内层代码不能依赖仓库根目录的文件**。`bin/version.mjs` 是安装后仍可用的 fallback 版本来源；`resolveToolVersion()` 会优先读仓库根 `package.json`，读不到时回退到该常量。
+- 安装器只复制内层目录，因此 **内层代码不能依赖仓库根目录的文件**。`resolveToolVersion()` 仅在 `../../package.json` 的 `name` 为 `project-role-match` 且 `version` 为字符串时采用其版本，其余情况使用 `bin/version.mjs` 的内置版本。
 - 仓库根 `package.json` 与 `bin/version.mjs` 的版本必须一致，`test/metadata.test.mjs` 会检查；`package.json` 的 license 也必须与 `LICENSE` 一致。
 
 ### CLI 流水线
@@ -61,6 +62,7 @@ node project-role-match/bin/project-role-match.mjs verify \
 关键设计：
 
 - v2 字段校验与交付物装配位于 `report-v2.mjs`，可直接对纯函数执行单测。
+- v2 仅要求主打亮点填写 `pitch`、`scripts` 和 `scriptRefs`，其他匹配点可省略。`scripts` 与 `scriptRefs` 成对提供。`candidate.rounds` 已移除。
 - v2 证据引用在编报阶段解析为带类型的引用，JD 只接受源码证据，渲染器直接读取解析结果。
 - v2 每段讲稿须提供 `scriptRefs` 供报告展示「依据」，第一人称贡献表述须引用 `contribution`。简历 bullet 的 `text`、`result` 和讲稿正文命中 `candidate.avoid`，或源码层 bullet 填写 `result`，均会在前置校验中报错。
 - v2 的 Markdown 和 HTML 在每条简历 bullet 下展示它引用的指标来源、口径和用户确认原话。上传文档无原话时展示确认条目。
@@ -72,7 +74,7 @@ node project-role-match/bin/project-role-match.mjs verify \
 - 门禁包括：category + analysis 完整、每个匹配点至少 3 道追问、分类覆盖（`coverage` 声明或 `min(3, 匹配点数)` 个不同领域）、标题唯一。追问超过 5 道只提示。
 - v2 追加 `jd-evidence` 和 `deliverables`。每条岗位要求须有结论（`verified`/`partial` 须有源码证据，`unverified`/`not-implemented` 须有源码证据或 `note`），每条主打亮点须有至少 2 处不同位置的源码证据。这两项在 standard 下记警告，在 strict 下报错。缺少简历 bullet 或追问树在两种模式下均记警告。
 - 回执 schema 为 `project-role-match.receipt/1`。v1 记录四道 gate（citations/structure/questions/coverage），v2 在其后追加两道，共六道。两代回执均记录错误/警告、统计摘要和两个产物的 SHA-256。
-- `verify` 只证明回执记录的产物未被改动；它不重新校验源码引用，也不证明回执本身不可伪造。源码变化后需要重新分析或重新 `check`。
+- `verify` 要求回执记录的产物路径及其实际文件都位于项目根目录的 `.project-role-match/` 下。`verify` 只证明回执记录的产物未被改动；它不重新校验源码引用，也不证明回执本身不可伪造。源码变化后需要重新分析或重新 `check`。
 - HTML 是单文件、零外部请求，内联 CSS/JS，支持深浅色和折叠问答；所有报告内容都做 HTML 转义。
 
 ### 证据与质量约定
