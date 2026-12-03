@@ -71,7 +71,7 @@ node project-role-match/bin/project-role-match.mjs write --root examples/booking
 
 **选项目 / 多岗位**：`roleFit` 回答「这个项目适合投什么岗」，`strong` 必须有实现层证据；`targets` 把多个 JD 放在同一份证据上逐条判级，输出覆盖度对比表；`portfolio` 汇总多个项目，回答「简历先放哪个、哪个配哪个方向」。这三块只汇总，不跨仓库核对源码，报告里会写明边界。
 
-改完项目想确认进步时用 `compare`：它读两份回执里记录的逐条结论，给出必备/加分项的层级变化、亮点增减与仍未解决的项。
+改完项目想确认进步时用 `compare`。它读两份回执，给出必备项和加分项的证据覆盖、层级变化、亮点增减与待解决项。同一 JD 内编号和要求文本都匹配才比较升降级，改用同一编号填写另一条要求时会分别显示移除和新增。
 
 ```sh
 node project-role-match/bin/project-role-match.mjs compare \

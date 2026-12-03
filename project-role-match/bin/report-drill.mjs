@@ -3,6 +3,7 @@
 // 页面单文件、零外部请求，和报告一样支持深浅色。
 
 import { orderFollowups } from "./report-followups.mjs";
+import { evidenceId } from "./report-evidence.mjs";
 
 function escapeHtml(value) {
   return String(value)
@@ -32,7 +33,7 @@ const drillStorageKey = "project-role-match-drill:v1";
 
 // 只取前两条证据：练习页用来提醒「这条答案的依据在哪」，不需要把引用列全。
 function topRefs(refs) {
-  return (refs ?? []).slice(0, 2).map((ref) => ref.id ?? ref).filter(Boolean);
+  return (refs ?? []).slice(0, 2).map((ref) => typeof ref === "string" ? ref : (ref.id ?? evidenceId(ref)));
 }
 
 export function buildDrill(report, v2) {
@@ -79,6 +80,8 @@ export function buildDrill(report, v2) {
         id: `k|${topic.topic}|${index}`,
         kind: "knowledge",
         kindLabel: topic.categoryLabel,
+        level: topic.level,
+        status: topic.status,
         group: topic.topic,
         label: `八股 ${index + 1}`,
         question: entry.question,
@@ -187,13 +190,15 @@ footer.foot { margin: 36px 0 0; padding-top: 14px; border-top: 1px solid var(--b
 
 function renderCard(item) {
   const cls = item.kind === "followup" ? "badge followup" : "badge";
+  const evidenceStatus = item.level === "unverified" ? `通用八股 · ${item.status}` : item.status;
+  const status = evidenceStatus ? `<span class="group evidence-status">${escapeHtml(evidenceStatus)}</span>` : "";
   const parent = item.parent ? `<p class="parent">${renderInline(item.parent)}</p>` : "";
   const anonymous = item.whenUnknown ? `<div class="when">不会时：${renderInline(item.whenUnknown)}</div>` : "";
   const refs = item.refs.length
     ? `<div class="refs">依据：${item.refs.map((ref) => `<code>${escapeHtml(ref)}</code>`).join("、")}</div>`
     : "";
   return `<article class="card" data-id="${escapeHtml(item.id)}" data-kind="${item.kind}" data-state="">
-<div class="card-head"><span class="${cls}">${escapeHtml(item.kindLabel)}</span><span class="group">${escapeHtml(item.group)}</span><span class="group">${escapeHtml(item.label)}</span></div>
+<div class="card-head"><span class="${cls}">${escapeHtml(item.kindLabel)}</span><span class="group">${escapeHtml(item.group)}</span><span class="group">${escapeHtml(item.label)}</span>${status}</div>
 <p class="q">${renderInline(item.question)}</p>
 ${parent}
 <div class="answer" hidden>${renderParagraphs(item.answer)}${anonymous}${refs}</div>

@@ -26,6 +26,9 @@ function bucketOf(items) {
 
 const evidenced = (bucket) => bucket.verified + bucket.partial;
 
+const coverageChange = (before, after) =>
+  `${evidenced(before)}/${before.total} → ${evidenced(after)}/${after.total}`;
+
 function requireSnapshot(receipt, label) {
   if (!receipt || typeof receipt !== "object") {
     throw new Error(`${label} is not a receipt object.`);
@@ -37,24 +40,48 @@ function requireSnapshot(receipt, label) {
   if (!Array.isArray(receipt.jd?.items)) {
     throw new Error(`${label} carries no jd.items; regenerate the report with the current version before comparing.`);
   }
-  return receipt;
 }
 
-function snapshot(receipt) {
-  const items = receipt.jd.items.map(({ id, text, priority, level }) => ({ id, text, priority, level }));
+function readCount(summary, key, label) {
+  const value = summary?.[key];
+  if (value === undefined) return 0;
+  if (!Number.isSafeInteger(value) || value < 0) {
+    throw new Error(`${label} summary.${key} must be a non-negative safe integer.`);
+  }
+  return value;
+}
+
+function optionalText(value) {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function snapshot(receipt, label) {
+  requireSnapshot(receipt, label);
+  const seen = new Set();
+  const items = receipt.jd.items.map((item, index) => {
+    const { id, text, priority, level } = item ?? {};
+    const field = `${label} jd.items[${index}]`;
+    if (!optionalText(id) || !optionalText(text) || (priority !== "must" && priority !== "plus") ||
+        typeof level !== "string" || !Object.hasOwn(levelRank, level)) {
+      throw new Error(`${field} must include a valid id, requirement text, priority and level.`);
+    }
+    if (seen.has(id)) throw new Error(`${field}.id duplicates ${JSON.stringify(id)}.`);
+    seen.add(id);
+    return { id, text, priority, level };
+  });
   return {
-    role: receipt.role ?? "",
-    generatedAt: receipt.generatedAt ?? "",
+    role: optionalText(receipt.role),
     revision: receipt.revision ?? "",
     project: receipt.project ?? null,
-    jdLabel: receipt.jd?.label ?? "",
+    jdSource: optionalText(receipt.jd.source),
+    jdLabel: optionalText(receipt.jd.label),
     items,
     must: bucketOf(items.filter((item) => item.priority === "must")),
     plus: bucketOf(items.filter((item) => item.priority === "plus")),
-    highlights: Array.isArray(receipt.highlights) ? receipt.highlights : [],
-    citations: receipt.summary?.citations ?? 0,
-    matches: receipt.summary?.matches ?? 0,
-    warnings: receipt.quality?.warnings?.length ?? 0,
+    highlights: Array.isArray(receipt.highlights) ? receipt.highlights.filter((title) => typeof title === "string") : [],
+    citations: readCount(receipt.summary, "citations", label),
+    matches: readCount(receipt.summary, "matches", label),
+    warnings: Array.isArray(receipt.quality?.warnings) ? receipt.quality.warnings.length : 0,
   };
 }
 
@@ -67,27 +94,46 @@ function describeChange(beforeLevel, afterLevel) {
   return { kind: "downgraded", label: delta < -1 ? "明显下降" : "下降" };
 }
 
+function identityText(value) {
+  return value.normalize("NFC").trim().replace(/\s+/gu, " ");
+}
+
+function sharesJdIdentity(before, after) {
+  const label = identityText(before.jdLabel);
+  if (!label || label !== identityText(after.jdLabel) || before.jdSource !== after.jdSource) return false;
+  if (before.jdSource === "user-provided") return true;
+  const role = identityText(before.role);
+  return before.jdSource === "role-baseline" && Boolean(role) && role === identityText(after.role);
+}
+
+function compareItem(oldItem, newItem) {
+  const { id, text, priority } = newItem ?? oldItem;
+  return {
+    id,
+    text,
+    priority,
+    before: oldItem?.level,
+    after: newItem?.level,
+    beforeLabel: oldItem ? levelLabels[oldItem.level] : "—",
+    afterLabel: newItem ? levelLabels[newItem.level] : "—",
+    ...describeChange(oldItem?.level, newItem?.level),
+  };
+}
+
 export function buildComparison(beforeReceipt, afterReceipt) {
-  const before = snapshot(requireSnapshot(beforeReceipt, "before receipt"));
-  const after = snapshot(requireSnapshot(afterReceipt, "after receipt"));
-  const beforeById = new Map(before.items.map((item) => [item.id, item]));
-  const afterById = new Map(after.items.map((item) => [item.id, item]));
-  const ids = [...new Set([...beforeById.keys(), ...afterById.keys()])];
-  const changes = ids.map((id) => {
-    const oldItem = beforeById.get(id);
-    const newItem = afterById.get(id);
-    const item = newItem ?? oldItem;
-    return {
-      id,
-      text: item.text,
-      priority: item.priority,
-      before: oldItem?.level,
-      after: newItem?.level,
-      beforeLabel: oldItem ? levelLabels[oldItem.level] : "—",
-      afterLabel: newItem ? levelLabels[newItem.level] : "—",
-      ...describeChange(oldItem?.level, newItem?.level),
-    };
+  const before = snapshot(beforeReceipt, "before receipt");
+  const after = snapshot(afterReceipt, "after receipt");
+  const sameJd = sharesJdIdentity(before, after);
+  const remainingAfter = new Map(after.items.map((item) => [item.id, item]));
+  const changes = before.items.map((oldItem) => {
+    const newItem = remainingAfter.get(oldItem.id);
+    if (!sameJd || !newItem || identityText(oldItem.text) !== identityText(newItem.text)) {
+      return compareItem(oldItem);
+    }
+    remainingAfter.delete(oldItem.id);
+    return compareItem(oldItem, newItem);
   });
+  for (const item of remainingAfter.values()) changes.push(compareItem(undefined, item));
 
   const highlightsAdded = after.highlights.filter((title) => !before.highlights.includes(title));
   const highlightsRemoved = before.highlights.filter((title) => !after.highlights.includes(title));
@@ -122,13 +168,17 @@ export function buildComparison(beforeReceipt, afterReceipt) {
 
 const changeMark = { upgraded: "↑", added: "+", downgraded: "↓", removed: "−", same: "=" };
 
-function dateLabel(value) {
-  if (!value) return "—";
-  return String(value).replace("T", " ").replace(/\..*$/, "").slice(0, 16);
+function reportLabel(snapshot) {
+  return snapshot.jdLabel || snapshot.role || "—";
+}
+
+function markdownText(value) {
+  return value.replace(/[&<>]/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[char])
+    .replace(/[\\\x60*_[\]~|!]/g, "\\$&").replace(/\s+/gu, " ");
 }
 
 function changeRows(changes) {
-  return changes.map((change) => `| ${change.id} | ${String(change.text).replaceAll("|", "\\|")} | ${change.beforeLabel} | ${change.afterLabel} | ${changeMark[change.kind]} ${change.label} |`);
+  return changes.map((change) => `| ${markdownText(change.id)} | ${markdownText(change.text)} | ${change.beforeLabel} | ${change.afterLabel} | ${changeMark[change.kind]} ${change.label} |`);
 }
 
 export function renderCompareMarkdown(comparison) {
@@ -136,17 +186,18 @@ export function renderCompareMarkdown(comparison) {
   const mustRows = changeRows(comparison.mustChanges);
   const plusRows = changeRows(comparison.plusChanges);
   return [
-    `# 两次报告对比 · ${after.role || before.role}`,
-    `**上次**　${dateLabel(before.generatedAt)}${before.jdLabel ? `　${before.jdLabel}` : ""}\n**这次**　${dateLabel(after.generatedAt)}${after.jdLabel ? `　${after.jdLabel}` : ""}`,
+    `# 两次报告对比 · ${markdownText(after.role || before.role)}`,
+    `**上次**　${markdownText(reportLabel(before))}\n**这次**　${markdownText(reportLabel(after))}`,
     "## 结论",
     comparison.headline,
     [
-      `- 必备项有证据：${evidenced(before.must)}/${before.must.total} → ${evidenced(after.must)}/${after.must.total}`,
+      `- 必备项有证据：${coverageChange(before.must, after.must)}`,
+      `- 加分项有证据：${coverageChange(before.plus, after.plus)}`,
       `- 必备项缺口：${before.must.unverified + before.must["not-implemented"]} → ${after.must.unverified + after.must["not-implemented"]}`,
       `- 证据引用：${before.citations} → ${after.citations}（${comparison.evidenceDelta >= 0 ? "+" : ""}${comparison.evidenceDelta}）`,
       `- 主打亮点：${before.highlights.length} → ${after.highlights.length}`,
-      ...(comparison.highlightsAdded.length ? [`- 新增亮点：${comparison.highlightsAdded.join("、")}`] : []),
-      ...(comparison.highlightsRemoved.length ? [`- 已移除亮点：${comparison.highlightsRemoved.join("、")}`] : []),
+      ...(comparison.highlightsAdded.length ? [`- 新增亮点：${comparison.highlightsAdded.map(markdownText).join("、")}`] : []),
+      ...(comparison.highlightsRemoved.length ? [`- 已移除亮点：${comparison.highlightsRemoved.map(markdownText).join("、")}`] : []),
     ].join("\n"),
     ...(mustRows.length
       ? [`## 必备项变化`, ["| 编号 | 要求 | 上次 | 这次 | 变化 |", "| --- | --- | --- | --- | --- |", ...mustRows].join("\n")]
@@ -155,10 +206,10 @@ export function renderCompareMarkdown(comparison) {
       ? [`## 加分项变化`, ["| 编号 | 要求 | 上次 | 这次 | 变化 |", "| --- | --- | --- | --- | --- |", ...plusRows].join("\n")]
       : []),
     ...(comparison.mustRegressed.length
-      ? ["## 需要回头看的降级", comparison.mustRegressed.map((change) => `- ${change.id} ${change.text}：${change.beforeLabel} → ${change.afterLabel}`).join("\n")]
+      ? ["## 需要回头看的降级", comparison.mustRegressed.map((change) => `- ${markdownText(change.id)} ${markdownText(change.text)}：${change.beforeLabel} → ${change.afterLabel}`).join("\n")]
       : []),
     ...(comparison.remaining.length
-      ? ["## 这次仍未解决", comparison.remaining.map((item) => `- **${item.id}　${item.text}**：${levelLabels[item.level]}`).join("\n")]
+      ? ["## 这次仍未解决", comparison.remaining.map((item) => `- **${markdownText(item.id)}　${markdownText(item.text)}**：${levelLabels[item.level]}`).join("\n")]
       : ["## 这次仍未解决", "无。所有必备项都有证据。"].slice(0, 2)),
     "> 对比读取的是两份回执记录下的结论，不重新核对源码；源码变化请对各自回执跑 `verify --check-sources`。",
   ].join("\n\n") + "\n";
@@ -213,7 +264,8 @@ ul.plain { margin: 0; padding-left: 1.2em; }
 `;
 
 function statCard(label, value, delta) {
-  return `<div class="stat"><dt>${label}</dt><dd>${value}${delta ? ` <span class="delta ${delta.className}">${delta.text}</span>` : ""}</dd></div>`;
+  const detail = delta ? ` <span class="delta ${escapeHtml(delta.className)}">${escapeHtml(delta.text)}</span>` : "";
+  return `<div class="stat"><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}${detail}</dd></div>`;
 }
 
 function tableHtml(changes) {
@@ -256,14 +308,15 @@ try {
 <body>
 <main class="wrap">
 <h1>两次报告对比 · ${escapeHtml(after.role || before.role)}</h1>
-<p class="meta">上次 ${escapeHtml(dateLabel(before.generatedAt))}　→　这次 ${escapeHtml(dateLabel(after.generatedAt))}</p>
+<p class="meta">上次 ${escapeHtml(reportLabel(before))}　→　这次 ${escapeHtml(reportLabel(after))}</p>
 <p class="headline">${escapeHtml(comparison.headline)}</p>
-<div class="stats">
-${statCard("必备项有证据", `${evidenced(before.must)}/${before.must.total} → ${evidenced(after.must)}/${after.must.total}`)}
+<dl class="stats">
+${statCard("必备项有证据", coverageChange(before.must, after.must))}
+${statCard("加分项有证据", coverageChange(before.plus, after.plus))}
 ${statCard("必备项缺口", `${gapBefore} → ${gapAfter}`, gapDelta !== 0 ? { text: `${gapDelta > 0 ? "−" : "+"}${Math.abs(gapDelta)}`, className: gapDelta > 0 ? "up" : "down" } : null)}
 ${statCard("证据引用", `${before.citations} → ${after.citations}`, citationDelta !== 0 ? { text: `${citationDelta > 0 ? "+" : ""}${citationDelta}`, className: citationDelta > 0 ? "up" : "down" } : null)}
 ${statCard("主打亮点", `${before.highlights.length} → ${after.highlights.length}`)}
-</div>
+</dl>
 ${comparison.mustChanges.length ? `<h2>必备项变化</h2>${tableHtml(comparison.mustChanges)}` : ""}
 ${comparison.plusChanges.length ? `<h2>加分项变化</h2>${tableHtml(comparison.plusChanges)}` : ""}
 ${comparison.highlightsAdded.length || comparison.highlightsRemoved.length
@@ -273,7 +326,7 @@ ${comparison.highlightsRemoved.map((title) => `<li class="down">移除：${escap
 </ul>`
     : ""}
 ${comparison.remaining.length
-    ? `<h2>这次仍未解决</h2><ul class="plain">${comparison.remaining.map((item) => `<li><b>${escapeHtml(item.id)}　${escapeHtml(item.text)}</b>：${levelLabels[item.level]}</li>`).join("")}</ul>`
+    ? `<h2>这次仍未解决</h2><ul class="plain">${comparison.remaining.map((item) => `<li><b>${escapeHtml(item.id)}　${escapeHtml(item.text)}</b>：${escapeHtml(levelLabels[item.level])}</li>`).join("")}</ul>`
     : "<h2>这次仍未解决</h2><p>无。所有必备项都有证据。</p>"}
 <p class="tip">对比读取的是两份回执记录下的结论，不重新核对源码；源码变化请对各自回执跑 verify --check-sources。</p>
 </main>

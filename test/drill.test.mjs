@@ -33,6 +33,9 @@ test("drill flattens main questions, the followup tree and knowledge-map questio
   assert.deepEqual(drill.counts, { main: 3, followup: 4, knowledge: 6 });
   assert.equal(drill.items.length, 13);
   assert.equal(new Set(drill.items.map(({ id }) => id)).size, 13);
+  assert.deepEqual(drill.items.find(({ kind }) => kind === "main").refs, ["bookings.mjs:2", "bookings.mjs:3"]);
+  const knowledge = drill.items.find(({ kind, level }) => kind === "knowledge" && level === "unverified");
+  assert.equal(knowledge.status, "未证实");
   // 子追问排在父追问后面，卡片顺序和树一致。
   const followups = drill.items.filter(({ kind }) => kind === "followup");
   assert.deepEqual(followups.map(({ kindLabel }) => kindLabel), ["追问", "追问 L2", "追问 L3", "追问"]);

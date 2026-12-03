@@ -1572,6 +1572,10 @@ test("schemaVersion 2 writes a drill page and verify checks it", async (t) => {
   assert.match(drill, /面试练习 · Java 后端工程师/);
   assert.match(drill, /<div class="answer" hidden>/);
   assert.match(drill, /project-role-match-drill:v1/);
+  assert.match(drill, /依据：<code>bookings\.mjs:2<\/code>、<code>bookings\.mjs:3<\/code>/);
+  assert.doesNotMatch(drill, /\[object Object\]/);
+  assert.match(drill, /class="group evidence-status">部分证实<\/span>/);
+  assert.match(drill, /class="group evidence-status">通用八股 · 未证实<\/span>/);
   assert.doesNotMatch(drill, /https?:\/\//);
 
   const receipt = JSON.parse(await readFile(written.receiptPath, "utf8"));
@@ -1666,9 +1670,30 @@ test("compare reports what changed between two receipts", async (t) => {
   assert.match(md, /# 两次报告对比 · Java 后端工程师/);
   assert.match(md, /\| JD-01 \| 具备接口设计与请求处理能力 \| 未证实 \| 已证实 \| ↑ 明显提升 \|/);
   assert.match(md, /新增亮点：防止重复预约/);
+  assert.match(md, /加分项有证据：0\/1 → 0\/1/);
+  assert.doesNotMatch(md, /2026-11-20/);
   const html = await readFile(compared.htmlPath, "utf8");
   assert.match(html, /data-kind="upgraded"/);
+  assert.match(html, /<dt>加分项有证据<\/dt><dd>0\/1 → 0\/1<\/dd>/);
+  assert.doesNotMatch(html, /2026-11-20/);
   assert.doesNotMatch(html, /https?:\/\//);
+});
+
+test("compare rejects a malformed citation count before publishing HTML", async (t) => {
+  const folder = await workspace(t);
+  const root = join(folder, "project");
+  await copyV2Project(root);
+  const written = JSON.parse((await invoke("write", root, v2Input, cli, ["--quality", "strict"])).stdout);
+  const invalid = JSON.parse(await readFile(written.receiptPath, "utf8"));
+  invalid.summary.citations = "<计数>";
+  const invalidPath = join(folder, "invalid.receipt.json");
+  await writeFile(invalidPath, JSON.stringify(invalid));
+  const directory = join(root, ".project-role-match");
+  const artifacts = await readdir(directory);
+  await assert.rejects(run(process.execPath, [
+    cli, "compare", "--root", root, "--before", invalidPath, "--after", written.receiptPath,
+  ]), /before receipt summary\.citations must be a non-negative safe integer/);
+  assert.deepEqual(await readdir(directory), artifacts);
 });
 
 test("compare --format markdown prints the comparison instead of writing files", async (t) => {
