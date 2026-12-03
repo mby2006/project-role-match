@@ -4,6 +4,10 @@
 
 输入 JSON 顶层 `schemaVersion` 控制报告形态：`"2"`（推荐）生成上述作战包；缺省或 `"1"` 生成旧版「岗位匹配总览 → 知识点详解 → 待核实」源码报告，仅为兼容历史输入保留。只有岗位名称、没有 JD 时也能用：技能会生成一份标注为「AI 生成的通用岗位画像」的基准逐条对照，并提示补充真实 JD 复核。
 
+## 先看一份真实项目报告
+
+[查看 acadeME 完整报告](examples/academe-report.md)。acadeME 是缅因大学计算机科学毕业设计。这份报告追踪如何根据会话分数选择下一题，以及如何按标签加载题目和答案。报告的 4 个必备关键词都能在可复制的简历条目里找到，性能实测则进入补强清单。每条源码链接指向固定提交。报告采用通用校招岗位画像，个人分工和运行效果留给项目成员确认。 [上游项目](https://github.com/jakemmarsh/acadeME/blob/745c6adff40c0b33071e9da904f16142a485fea0/README.md) · [MIT 许可证](https://github.com/jakemmarsh/acadeME/blob/745c6adff40c0b33071e9da904f16142a485fea0/LICENSE) · [报告输入](examples/academe-report.json)
+
 内层 [`project-role-match/`](project-role-match/) 是按 [Agent Skills 开放规范](https://agentskills.io/specification) 打包的完整 Skill。能读取源码的智能体可以执行分析。具备终端访问权限和 Node.js 20+ 时，可以用随包 CLI 复核引用并写入报告。
 
 ## 使用
@@ -105,6 +109,17 @@ node project-role-match/bin/project-role-match.mjs baseline --role java-backend 
 通用画像始终是 AI 生成的基准、不是真实 JD；拿到条目后仍要按项目源码逐条补 `level` 和 `evidenceRefs`。
 
 ## 示例
+
+新报告可以先用 `--init` 生成待填 JSON。省略 `--stage` 时生成决策卡模板。加 `--output` 创建新文件，省略它则输出 JSON 到终端。生成的 `$schema` 指向安装包内与所选阶段对应的 Schema，编辑器可以补全字段并提示结构错误。
+
+```sh
+node project-role-match/bin/project-role-match.mjs --init --stage card --output report.json
+node project-role-match/bin/project-role-match.mjs check --root "<目标仓库>" --input report.json --stage card --quality strict
+```
+
+先把模板里的 TODO 换成实际分析和源码摘录。字段、枚举和组合结构见 [JSON Schema](project-role-match/references/report-input.schema.json)。逐行源码核对、引用是否可解析、证据层级是否支撑结论由 CLI 继续检查。
+
+v2 HTML 完整版支持复制整段简历、单条 bullet 及每档讲稿。主打亮点可从侧栏直接跳转，决策卡和完整版按 JD 匹配度筛选。打印或保存 PDF 时包含所有 JD 条目并自动展开折叠内容。
 
 | 目录 | 目标岗位 | 演示内容 |
 |---|---|---|

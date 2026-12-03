@@ -87,7 +87,7 @@ version: 0.5.0
 
 用户明确说「给我完整报告」「直接出全套」时跳过第 1 步；用户改口换亮点、换岗位时，重跑 card 版比重跑全套快得多。
 
-1. 阅读 [报告输入格式](references/report-input.md)。**新报告必须在输入 JSON 顶层写 `"schemaVersion": "2"` 并补全其必填字段**——这是产品默认；`schemaVersion` 缺省为 `1`，只为兼容历史输入，输出的是旧版报告。把分析结果写入临时 JSON 文件或通过标准输入传给 CLI。每条引用提供仓库相对路径、起始行号和已读到的原文。截取足以支持判断的片段，不要把凭据或个人数据写进输入。
+1. 先用 `node "<Skill目录>/bin/project-role-match.mjs" --init --stage card --output <临时JSON>` 生成 v2 模板，根据本次交付改用 `full`、`brief` 或 `improve`。字段不确定时查 [JSON Schema](references/report-input.schema.json)，证据与写法查 [报告输入格式](references/report-input.md)。将分析结果写入临时 JSON 文件或通过标准输入传给 CLI。每条引用提供仓库相对路径、起始行号和已读到的原文。摘录只保留支持判断的片段。
 2. 从实际加载的 `SKILL.md` 位置找到 `bin/project-role-match.mjs`。把项目根目录作为 `--root`，临时 JSON 作为 `--input`。`write` 生成同名 `.md`、独立 `.html`、`.receipt.json` 回执，完整版还多一个 `-drill.html` 练习页（card / brief / improve 不产出）；默认加 `--quality strict`。只要聊天回复或目录不可写时用 `check`；**纯聊天交付用 `check --format markdown` 直接拿正文**，不要自己重渲染。需要把源码片段贴进报告时加 `--include-excerpts`（每条引用附 1–3 行已核对摘录）。
 
    ```sh

@@ -713,7 +713,7 @@ test("write --stage improve renders the checklist without interview input and ve
   assert.match(markdown, /### 其他待核实事项[\s\S]*- \[ \] /);
   assert.equal([...html.matchAll(/<input type="checkbox">/g)].length, 3);
   assert.match(html, /&lt;script&gt;/);
-  assert.doesNotMatch(html, /<script>|简历项目经历|追问树|JD-01/);
+  assert.doesNotMatch(html, /console\.log\(<script>|简历项目经历|追问树|JD-01/);
   for (const label of ["修改文件", "改动与验证场景", "运行命令", "记录指标", "预计耗时", "完成标准"]) {
     assert.ok(markdown.includes(label));
     assert.ok(html.includes(label));

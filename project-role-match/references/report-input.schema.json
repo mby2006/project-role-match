@@ -1,0 +1,398 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Project Role Match v2",
+  "description": "v2 报告输入。默认是完整版，--init 会为所选阶段绑定相应定义。源码、引用关系、主打亮点和严格模式的证据校验由 CLI 完成。",
+  "$ref": "#/$defs/full",
+  "$defs": {
+    "text": { "type": "string", "pattern": "\\S" },
+    "line": { "type": "string", "pattern": "^[^\\r\\n]*\\S[^\\r\\n]*$", "not": { "pattern": "[\\r\\n]" } },
+    "lines": { "type": "array", "items": { "$ref": "#/$defs/line" } },
+    "refs": { "type": "array", "items": { "$ref": "#/$defs/line" } },
+    "index": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+    "source": { "enum": ["user-provided", "role-baseline"] },
+    "priority": { "enum": ["must", "plus"] },
+    "level": { "enum": ["verified", "partial", "unverified", "not-implemented"] },
+    "file": { "type": "string", "pattern": "^(?!/)(?!.*(?:^|/)\\.{1,2}(?:/|$))[^\\\\:\\u0000-\\u001f]+$" },
+    "citation": {
+      "type": "object",
+      "required": ["path", "startLine", "excerpt", "layer"],
+      "properties": {
+        "path": { "$ref": "#/$defs/file" },
+        "startLine": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+        "excerpt": { "$ref": "#/$defs/text" },
+        "layer": { "enum": ["entry", "implementation", "integration", "runtime"] }
+      }
+    },
+    "evidenceMatch": {
+      "type": "object",
+      "required": ["title", "evidence"],
+      "properties": {
+        "title": { "$ref": "#/$defs/line" },
+        "category": { "$ref": "#/$defs/line" },
+        "evidence": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/citation" } }
+      }
+    },
+    "analysis": {
+      "type": "object",
+      "required": ["flow", "tradeoffs", "limits"],
+      "additionalProperties": false,
+      "properties": {
+        "flow": { "$ref": "#/$defs/text" },
+        "tradeoffs": { "$ref": "#/$defs/text" },
+        "limits": { "$ref": "#/$defs/text" }
+      }
+    },
+    "question": {
+      "type": "object",
+      "required": ["question", "answer"],
+      "properties": {
+        "question": { "$ref": "#/$defs/line" },
+        "answer": { "$ref": "#/$defs/text" },
+        "whenUnknown": { "$ref": "#/$defs/text" }
+      }
+    },
+    "segments": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": false,
+      "properties": {
+        "opening": { "$ref": "#/$defs/text" },
+        "implementation": { "$ref": "#/$defs/text" },
+        "tradeoffs": { "$ref": "#/$defs/text" },
+        "limits": { "$ref": "#/$defs/text" },
+        "verification": { "$ref": "#/$defs/text" }
+      }
+    },
+    "scripts": {
+      "type": "object",
+      "required": ["1min", "3min", "5min"],
+      "properties": {
+        "1min": { "$ref": "#/$defs/text" },
+        "3min": { "$ref": "#/$defs/text" },
+        "5min": { "anyOf": [{ "$ref": "#/$defs/text" }, { "$ref": "#/$defs/segments" }] }
+      }
+    },
+    "scriptRefs": {
+      "type": "object",
+      "required": ["1min", "3min", "5min"],
+      "additionalProperties": false,
+      "properties": {
+        "1min": { "$ref": "#/$defs/refs", "minItems": 1 },
+        "3min": { "$ref": "#/$defs/refs", "minItems": 1 },
+        "5min": { "$ref": "#/$defs/refs", "minItems": 1 }
+      }
+    },
+    "bullet": {
+      "type": "object",
+      "required": ["text", "layer", "kind", "evidenceRefs"],
+      "properties": {
+        "text": { "$ref": "#/$defs/text" },
+        "layer": { "enum": ["source", "user-confirmed"] },
+        "kind": { "enum": ["behavior", "result"] },
+        "result": { "$ref": "#/$defs/text" },
+        "evidenceRefs": { "$ref": "#/$defs/refs", "minItems": 1 },
+        "metricsRefs": { "$ref": "#/$defs/refs" }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "kind": { "const": "result" } }, "required": ["kind"] },
+          "then": {
+            "required": ["result", "metricsRefs"],
+            "properties": { "layer": { "const": "user-confirmed" }, "metricsRefs": { "minItems": 1 } }
+          }
+        },
+        {
+          "if": { "properties": { "layer": { "const": "source" } }, "required": ["layer"] },
+          "then": { "not": { "required": ["result"] } }
+        }
+      ]
+    },
+    "followup": {
+      "type": "object",
+      "required": ["question", "answer"],
+      "anyOf": [{ "required": ["parentFollowup"] }, { "required": ["parentIndex"] }],
+      "properties": {
+        "question": { "$ref": "#/$defs/line" },
+        "answer": { "$ref": "#/$defs/text" },
+        "whenUnknown": { "$ref": "#/$defs/text" },
+        "parentFollowup": { "$ref": "#/$defs/index" },
+        "parentIndex": { "$ref": "#/$defs/index" },
+        "trigger": { "$ref": "#/$defs/line" }
+      }
+    },
+    "match": {
+      "$ref": "#/$defs/evidenceMatch",
+      "required": ["requirement", "finding", "interview"],
+      "dependentRequired": { "scripts": ["scriptRefs"], "scriptRefs": ["scripts"] },
+      "properties": {
+        "requirement": { "$ref": "#/$defs/text" },
+        "finding": { "$ref": "#/$defs/text" },
+        "interview": { "$ref": "#/$defs/text" },
+        "analysis": { "$ref": "#/$defs/analysis" },
+        "questions": { "type": "array", "items": { "$ref": "#/$defs/question" } },
+        "pitch": { "$ref": "#/$defs/text", "description": "每条主打亮点必填。" },
+        "scripts": { "$ref": "#/$defs/scripts" },
+        "scriptRefs": { "$ref": "#/$defs/scriptRefs" },
+        "resumeBullets": { "type": "array", "items": { "$ref": "#/$defs/bullet" } },
+        "followups": { "type": "array", "items": { "$ref": "#/$defs/followup" } }
+      }
+    },
+    "remediation": {
+      "type": "object",
+      "required": ["files", "changes", "commands", "metrics", "estimate", "done"],
+      "properties": {
+        "files": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/file" } },
+        "changes": { "$ref": "#/$defs/lines", "minItems": 1 },
+        "commands": { "$ref": "#/$defs/lines", "minItems": 1 },
+        "metrics": { "$ref": "#/$defs/lines", "minItems": 1 },
+        "estimate": { "$ref": "#/$defs/line" },
+        "done": { "$ref": "#/$defs/lines", "minItems": 1 }
+      }
+    },
+    "gap": {
+      "type": "object",
+      "required": ["text"],
+      "properties": {
+        "text": { "$ref": "#/$defs/text" },
+        "remediation": { "$ref": "#/$defs/remediation" }
+      }
+    },
+    "requirementCore": {
+      "type": "object",
+      "required": ["id", "text", "priority", "level"],
+      "properties": {
+        "id": { "$ref": "#/$defs/line" },
+        "text": { "$ref": "#/$defs/line" },
+        "priority": { "$ref": "#/$defs/priority" },
+        "level": { "$ref": "#/$defs/level" },
+        "evidenceRefs": { "$ref": "#/$defs/refs" },
+        "note": { "$ref": "#/$defs/text" }
+      },
+      "if": { "properties": { "level": { "enum": ["verified", "partial"] } }, "required": ["level"] },
+      "then": { "required": ["evidenceRefs"], "properties": { "evidenceRefs": { "minItems": 1 } } }
+    },
+    "requirement": {
+      "$ref": "#/$defs/requirementCore",
+      "properties": {
+        "keywords": { "$ref": "#/$defs/lines", "minItems": 1 },
+        "remediation": { "$ref": "#/$defs/remediation" }
+      },
+      "if": { "properties": { "level": { "const": "verified" } }, "required": ["level"] },
+      "then": { "not": { "required": ["remediation"] } }
+    },
+    "jd": {
+      "type": "object",
+      "required": ["source", "label", "items"],
+      "properties": {
+        "source": { "$ref": "#/$defs/source" },
+        "label": { "$ref": "#/$defs/text" },
+        "items": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/requirement" } }
+      }
+    },
+    "action": {
+      "type": "object",
+      "required": ["type", "summary", "nextStep"],
+      "properties": {
+        "type": { "enum": ["apply", "improve", "switch"] },
+        "summary": { "$ref": "#/$defs/line" },
+        "nextStep": { "$ref": "#/$defs/text" },
+        "horizon": { "$ref": "#/$defs/line" }
+      }
+    },
+    "decision": {
+      "type": "object",
+      "required": ["action", "conclusion", "highlights", "pitch", "suitableRoles"],
+      "properties": {
+        "action": { "$ref": "#/$defs/action" },
+        "conclusion": { "$ref": "#/$defs/text" },
+        "highlights": { "$ref": "#/$defs/lines", "maxItems": 3, "uniqueItems": true },
+        "pitch": { "$ref": "#/$defs/text" },
+        "suitableRoles": { "$ref": "#/$defs/text" }
+      }
+    },
+    "contribution": {
+      "type": "object",
+      "required": ["id", "text", "source"],
+      "properties": {
+        "id": { "$ref": "#/$defs/line", "pattern": "^contrib-" },
+        "text": { "$ref": "#/$defs/text" },
+        "source": { "enum": ["chat", "uploaded-doc"] },
+        "quote": { "$ref": "#/$defs/text" }
+      },
+      "if": { "properties": { "source": { "const": "chat" } }, "required": ["source"] },
+      "then": { "required": ["quote"] }
+    },
+    "metric": {
+      "type": "object",
+      "required": ["id", "label", "value", "source", "measurement"],
+      "properties": {
+        "id": { "$ref": "#/$defs/line", "pattern": "^metric-" },
+        "label": { "$ref": "#/$defs/line" },
+        "value": { "$ref": "#/$defs/line" },
+        "source": { "$ref": "#/$defs/line" },
+        "measurement": { "$ref": "#/$defs/text" }
+      }
+    },
+    "avoid": {
+      "type": "object",
+      "required": ["text"],
+      "properties": {
+        "id": { "$ref": "#/$defs/line", "pattern": "^avoid-" },
+        "text": { "$ref": "#/$defs/line" }
+      }
+    },
+    "candidate": {
+      "type": "object",
+      "required": ["level", "contribution", "metrics", "avoid"],
+      "properties": {
+        "level": { "enum": ["campus", "experienced", "unknown"] },
+        "contribution": { "type": "array", "items": { "$ref": "#/$defs/contribution" } },
+        "metrics": { "type": "array", "items": { "$ref": "#/$defs/metric" } },
+        "avoid": { "type": "array", "items": { "$ref": "#/$defs/avoid" } }
+      }
+    },
+    "project": {
+      "type": "object",
+      "required": ["name"],
+      "properties": {
+        "name": { "$ref": "#/$defs/line" },
+        "kind": { "$ref": "#/$defs/line" },
+        "role": { "$ref": "#/$defs/line" },
+        "period": { "$ref": "#/$defs/line" },
+        "repo": { "$ref": "#/$defs/line" },
+        "stack": { "$ref": "#/$defs/lines" }
+      }
+    },
+    "knowledge": {
+      "type": "object",
+      "required": ["topic", "category", "level", "projectHook", "points"],
+      "properties": {
+        "topic": { "$ref": "#/$defs/line" },
+        "category": { "enum": ["index", "transaction", "lock", "cache", "mq", "concurrency", "api", "other"] },
+        "level": { "$ref": "#/$defs/level" },
+        "projectHook": { "$ref": "#/$defs/line" },
+        "points": { "$ref": "#/$defs/lines", "minItems": 1, "maxItems": 8 },
+        "questions": { "type": "array", "maxItems": 3, "items": { "$ref": "#/$defs/question" } },
+        "evidenceRefs": { "$ref": "#/$defs/refs" },
+        "note": { "$ref": "#/$defs/text" }
+      },
+      "if": { "properties": { "level": { "enum": ["verified", "partial"] } }, "required": ["level"] },
+      "then": { "required": ["evidenceRefs"], "properties": { "evidenceRefs": { "minItems": 1 } } },
+      "else": {
+        "anyOf": [
+          { "required": ["note"] },
+          { "required": ["evidenceRefs"], "properties": { "evidenceRefs": { "minItems": 1 } } }
+        ]
+      }
+    },
+    "fit": {
+      "type": "object",
+      "required": ["role", "fit", "why"],
+      "properties": {
+        "role": { "$ref": "#/$defs/line" },
+        "fit": { "enum": ["strong", "medium", "weak"] },
+        "why": { "$ref": "#/$defs/text" },
+        "gaps": { "$ref": "#/$defs/lines" },
+        "evidenceRefs": { "$ref": "#/$defs/refs" }
+      },
+      "if": { "properties": { "fit": { "enum": ["strong", "medium"] } }, "required": ["fit"] },
+      "then": { "required": ["evidenceRefs"], "properties": { "evidenceRefs": { "minItems": 1 } } }
+    },
+    "roleFit": {
+      "type": "object",
+      "required": ["roles"],
+      "properties": {
+        "note": { "$ref": "#/$defs/text" },
+        "roles": { "type": "array", "minItems": 1, "maxItems": 6, "items": { "$ref": "#/$defs/fit" } }
+      }
+    },
+    "target": {
+      "type": "object",
+      "required": ["id", "source", "label", "items"],
+      "properties": {
+        "id": { "$ref": "#/$defs/line" },
+        "source": { "$ref": "#/$defs/source" },
+        "label": { "$ref": "#/$defs/text" },
+        "verdict": { "$ref": "#/$defs/text" },
+        "items": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/requirementCore" } }
+      }
+    },
+    "portfolioProject": {
+      "$ref": "#/$defs/project",
+      "required": ["headline"],
+      "properties": {
+        "headline": { "$ref": "#/$defs/line" },
+        "note": { "$ref": "#/$defs/line" },
+        "bestFor": { "$ref": "#/$defs/lines" }
+      }
+    },
+    "portfolio": {
+      "type": "object",
+      "required": ["projects"],
+      "properties": {
+        "note": { "$ref": "#/$defs/text" },
+        "projects": { "type": "array", "maxItems": 8, "items": { "$ref": "#/$defs/portfolioProject" } }
+      }
+    },
+    "base": {
+      "type": "object",
+      "required": ["schemaVersion", "role", "basis", "scope", "jd", "matches", "gaps"],
+      "properties": {
+        "$schema": { "type": "string" },
+        "schemaVersion": { "enum": ["2", 2] },
+        "role": { "$ref": "#/$defs/line" },
+        "basis": { "$ref": "#/$defs/text" },
+        "scope": { "$ref": "#/$defs/text" },
+        "revision": { "$ref": "#/$defs/text" },
+        "coverage": { "$ref": "#/$defs/lines", "minItems": 1, "uniqueItems": true },
+        "jd": { "$ref": "#/$defs/jd" },
+        "project": { "$ref": "#/$defs/project" },
+        "matches": { "type": "array", "items": { "$ref": "#/$defs/evidenceMatch" } },
+        "gaps": { "type": "array", "items": { "anyOf": [{ "$ref": "#/$defs/text" }, { "$ref": "#/$defs/gap" }] } },
+        "roleFit": { "$ref": "#/$defs/roleFit" },
+        "targets": { "type": "array", "minItems": 1, "maxItems": 4, "items": { "$ref": "#/$defs/target" } },
+        "portfolio": { "$ref": "#/$defs/portfolio" },
+        "knowledgeMap": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/knowledge" } }
+      }
+    },
+    "interviewReport": {
+      "$ref": "#/$defs/base",
+      "required": ["candidate", "decision"],
+      "properties": {
+        "candidate": { "$ref": "#/$defs/candidate" },
+        "decision": { "$ref": "#/$defs/decision" },
+        "matches": { "items": { "$ref": "#/$defs/match" } }
+      },
+      "if": { "properties": { "matches": { "maxItems": 0 } }, "required": ["matches"] },
+      "then": { "properties": { "gaps": { "minItems": 1 } } }
+    },
+    "full": {
+      "$ref": "#/$defs/interviewReport",
+      "description": "主打亮点需填写 pitch、scripts 和 scriptRefs。strict 还检查分类、分析、追问、简历和答题退路。"
+    },
+    "card": {
+      "$ref": "#/$defs/interviewReport",
+      "description": "决策卡。主打亮点需填写 pitch，可以省略讲稿、简历和追问树。"
+    },
+    "brief": {
+      "$ref": "#/$defs/interviewReport",
+      "description": "面试速查卡。输入可使用决策卡数据，提供的追问会纳入速查。"
+    },
+    "improve": {
+      "$ref": "#/$defs/base",
+      "properties": {
+        "gaps": { "items": { "$ref": "#/$defs/gap", "required": ["remediation"] } },
+        "jd": {
+          "properties": {
+            "items": {
+              "items": {
+                "if": { "properties": { "level": { "enum": ["partial", "unverified", "not-implemented"] } }, "required": ["level"] },
+                "then": { "required": ["remediation"] }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 
 import { readFileSync } from "node:fs";
-import { lstat, mkdir, open, readFile, readdir, realpath, stat, unlink } from "node:fs/promises";
+import { lstat, mkdir, open, readFile, readdir, realpath, stat, unlink, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
-import { isAbsolute, join, relative, sep } from "node:path";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { parseArgs, promisify } from "node:util";
 import { renderReportHtml, renderReportHtmlBrief, renderReportHtmlImprove, renderReportHtmlV2 } from "./report-html.mjs";
 import { evidenceId } from "./report-evidence.mjs";
@@ -17,8 +17,10 @@ import { buildDrill, renderDrillHtml } from "./report-drill.mjs";
 import { buildComparison, renderCompareHtml, renderCompareMarkdown } from "./report-compare.mjs";
 import { orderFollowups } from "./report-followups.mjs";
 import { fallbackToolVersion } from "./version.mjs";
+import { buildInputTemplate, reportInputSchema } from "./report-template.mjs";
 
 const reportDirectory = ".project-role-match";
+const reportStages = ["card", "full", "brief", "improve"];
 const excludedDirectories = new Set([reportDirectory, ".git"]);
 let jsonErrorsEnabled = false;
 const execFileAsync = promisify(execFile);
@@ -44,6 +46,7 @@ async function detectGitRevision(root) {
 const usage = `Usage:
   node project-role-match.mjs --version | -v
   node project-role-match.mjs doctor
+  node project-role-match.mjs --init [--stage card|full|brief|improve] [--output <report.json|->]
   node project-role-match.mjs check --root <project-root> --input <report.json|-> [--quality standard|strict] [--stage card|full|brief|improve] [--format json|markdown] [--include-excerpts] [--json-errors]
   node project-role-match.mjs write --root <project-root> --input <report.json|-> [--quality standard|strict] [--stage card|full|brief|improve] [--include-excerpts] [--json-errors]
   node project-role-match.mjs verify --root <project-root> --receipt <receipt.json|-> [--check-sources]
@@ -317,7 +320,7 @@ function renderRoleFitMarkdown(roleFit) {
   ].join("\n\n");
 }
 
-function renderTargetsMarkdown(targets, currentCoverage, currentSource) {
+function renderTargetsMarkdown(targets, currentCoverage, currentSource, stage) {
   const row = (label, source, coverage, verdict) => {
     const must = coverage.must;
     const plus = coverage.plus;
@@ -345,6 +348,15 @@ function renderTargetsMarkdown(targets, currentCoverage, currentSource) {
     if (!missing.length) return "";
     return `- **${target.id} ${target.label}** 还缺：${missing.map((item) => `${item.id} ${item.text}`).join("；")}`;
   }).filter(Boolean);
+  const details = stage === "full" ? targets.flatMap((target) => [
+    "",
+    `#### ${target.id} ${target.label} · 逐条对照`,
+    "",
+    ...target.items.map((item) => {
+      const refs = item.refs.map(({ id }) => id).join("、");
+      return `- **${item.id}** ${item.text} · ${item.priority === "must" ? "必备" : "加分"} · ${item.status}${refs ? ` · 依据：${refs}` : ""}${item.note ? `\n  - ${item.note.replaceAll("\n", "\n    ")}` : ""}`;
+    }),
+  ]) : [];
   return [
     "| 目标 | 来源 | 必备项有证据 | 加分项有证据 | 结论 |",
     "| --- | --- | --- | --- | --- |",
@@ -352,6 +364,7 @@ function renderTargetsMarkdown(targets, currentCoverage, currentSource) {
     "",
     "> 多个目标都按同一份源码证据逐条判级，对比的是覆盖度而不是印象。",
     ...(gaps.length ? ["", "**必备缺口**", ...gaps] : []),
+    ...details,
   ].join("\n");
 }
 
@@ -422,7 +435,10 @@ function renderMarkdownV2(report, v2, options = {}) {
   const citationsByTitle = new Map(report.matches.map((match) => [match.title, match.evidence]));
   const matchByTitle = new Map(report.matches.map((match) => [match.title, match]));
 
-  const highlightItems = v2.decision.highlights.map((title) => `- **${title}**`);
+  const highlightItems = v2.decision.highlights.map((title) => {
+    const { pitch } = v2.deliverablesByTitle.get(title);
+    return `- **${title}**${pitch ? `　${pitch.replaceAll("\n", "\n  ")}` : ""}`;
+  });
   const avoidItems = v2.avoid.map((item) => `- ${item.text}`);
 
   const cell = (value) => String(value).replaceAll("|", "\\|");
@@ -456,6 +472,7 @@ function renderMarkdownV2(report, v2, options = {}) {
     expandedTitles.add(title);
     const parts = [
       `**证据来源**　${title}`,
+      `**类别**　${match.category}　**对应岗位要求**　${match.requirement}`,
       formatCitationLines(own) || "—",
     ];
     if (others.length) parts.push("**该亮点的其他证据**", formatCitationLines(others));
@@ -534,7 +551,7 @@ function renderMarkdownV2(report, v2, options = {}) {
   // 项目优先的岗位适配、多 JD 对比、多项目 portfolio 都属于决策卡的一部分：方向没定之前先看这三块。
   const roleFitSection = v2.roleFit ? ["## 这个项目适合投什么岗", renderRoleFitMarkdown(v2.roleFit)] : [];
   const targetsSection = v2.targets?.length
-    ? ["## 多 JD 对比", renderTargetsMarkdown(v2.targets, v2.jdCoverage, v2.jdSource)]
+    ? ["## 多 JD 对比", renderTargetsMarkdown(v2.targets, v2.jdCoverage, v2.jdSource, v2.stage)]
     : [];
   const portfolioSection = v2.portfolio
     ? ["## 多项目 portfolio", renderPortfolioMarkdown(v2.portfolio, v2.project, v2.roleFit)]
@@ -640,7 +657,7 @@ function renderMarkdownV2(report, v2, options = {}) {
     `**适合岗位**　${v2.decision.suitableRoles}`,
     `**不要主动展开（你声明不想讲的）**\n\n${avoidItems.join("\n") || "- 无。"}`,
     "## 岗位基准与检查范围",
-    `**岗位基准**　${v2.jdLabel}`,
+    `**岗位基准**　${v2.jdLabel} · ${v2.jdSource === "user-provided" ? "真实 JD" : "通用岗位画像"}`,
     ...(baselineNotice ? [baselineNotice] : []),
     `**判断依据**　${report.basis}`,
     `**检查范围**　${report.scope}`,
@@ -1120,6 +1137,23 @@ async function main([command, ...args]) {
     console.log(await resolveToolVersion());
     return;
   }
+  if (command === "--init") {
+    const { values } = parseArgs({
+      args,
+      options: { stage: { type: "string" }, output: { type: "string" } },
+    });
+    const stage = values.stage ?? "card";
+    if (!reportStages.includes(stage)) throw new Error(usage);
+    const json = JSON.stringify(buildInputTemplate(stage), null, 2) + "\n";
+    if (values.output && values.output !== "-") {
+      const path = resolve(values.output);
+      await writeFile(path, json, { encoding: "utf8", flag: "wx" });
+      console.log(JSON.stringify({ ok: true, path, stage }));
+    } else {
+      process.stdout.write(json);
+    }
+    return;
+  }
   if (command === "doctor" && args.length === 0) {
     // bin/ 模块由本文件的静态 import 兜底：缺任何一个都会在启动阶段失败，
     // 所以这里只需检查不被 import 覆盖的文档与资源文件。
@@ -1130,6 +1164,7 @@ async function main([command, ...args]) {
       "../references/evidence-contract.md",
       "../references/chat-only.md",
       "../references/role-baselines.json",
+      "../references/report-input.schema.json",
     ];
     for (const relativePath of checked) {
       await readFile(new URL(relativePath, import.meta.url));
@@ -1346,7 +1381,7 @@ async function main([command, ...args]) {
     throw new Error(`Unsupported schemaVersion: ${JSON.stringify(rawVersion)}. Expected "1" or "2".`);
   }
   const stage = values.stage ?? "full";
-  if (!["card", "full", "brief", "improve"].includes(stage)) {
+  if (!reportStages.includes(stage)) {
     throw new Error('--stage must be "card", "full", "brief" or "improve".');
   }
   if (stage !== "full" && schemaVersion !== "2") {

@@ -66,6 +66,8 @@
 
 ## schemaVersion 2（推荐，证据化作战包）
 
+先运行 `node project-role-match.mjs --init --stage card --output report.json`，从可补全的模板起步。支持 `card`（默认）、`brief`、`full` 和 `improve`。模板中的 `$schema` 是本机安装目录的文件链接，所链接的 [JSON Schema](report-input.schema.json) 描述字段、枚举和结构。报告跨机器迁移时可以更新该链接或省略 `$schema`。所有真实源码引用、匹配度和严格模式的规则仍由 `check` 或 `write` 校验。
+
 在顶层写 `"schemaVersion": "2"`，并**补全下列必填字段**。校验在进入质量门禁之前完成：字段缺失、引用对不上、匹配度与证据层级矛盾、量化数字无来源，都会直接报错、非零退出、不写文件。
 
 ### 顶层新增字段
@@ -103,7 +105,7 @@
 - `level`：`"campus"`（校招）｜`"experienced"`（社招）｜`"unknown"`。决定讲稿与 bullet 的侧重点（校招讲思路与学习、社招讲问题与取舍），并作为「候选人定位」显示在决策卡；填 `unknown` 时用中性表述。
 - `contribution`：数组，用户口述经转录并确认的个人贡献。每项 `{ "id": "contrib-1", "text": "我编写了唯一约束迁移脚本", "quote": "原话", "source": "chat"|"uploaded-doc" }`。`source` 为 `chat` 时须带 `quote`。报告在引用该条目的 bullet 下显示原话和来源类型，上传文档无原话时显示 `text`。
 - `metrics`：数组，量化事实。每项 `{ "id": "metric-1", "label": "QPS", "value": "1200", "source": "自报"|"<可定位记录>", "measurement": "场景/口径/基准" }`。`source` 与 `measurement` 必填。报告在引用该指标的 bullet 下显示 `label`、`value`、`source` 和 `measurement`。
-- `avoid`：数组，不想讲的内容。每项 `{ "id": "avoid-1", "text": "未上线的支付模块" }`。`avoid` 只作裁剪约束，不作事实来源。`text` 请写具体短语（建议 2 字以上），过短或过于通用的词会命中正常表述，把该讲的讲稿也一起拦掉。
+- `avoid`：数组，不想讲的内容。每项填写 `{ "text": "未上线的支付模块" }`。可保留已有的 `id`，省略时按顺序生成。`avoid` 只作裁剪约束，不作事实来源。`text` 请写具体短语（建议 2 字以上），过短或过于通用的词会命中正常表述。
 
 **`project`**（可选，简历项目经历的项目信息）：
 

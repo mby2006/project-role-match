@@ -212,9 +212,9 @@ function validateV2Input(input, report, { stage = "full", gaps = validateV2Gaps(
   });
   const avoid = v2Array(candidate.avoid, "candidate.avoid").map((raw, index) => {
     const field = `candidate.avoid[${index}]`;
-    const id = v2Text(raw?.id, `${field}.id`, { singleLine: true });
+    const id = raw?.id === undefined ? `avoid-${index + 1}` : v2Text(raw.id, `${field}.id`, { singleLine: true });
     if (!id.startsWith("avoid-")) v2Error(`${field}.id must start with "avoid-".`);
-    return { id, text: v2Text(raw.text, `${field}.text`, { singleLine: true }) };
+    return { id, text: v2Text(raw?.text, `${field}.text`, { singleLine: true }) };
   });
   const avoidTerms = avoid.map(({ text }) => ({ text, normalized: normalizeAvoidText(text) }));
   const checkAvoid = (text, field) => {

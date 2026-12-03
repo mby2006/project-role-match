@@ -1,0 +1,363 @@
+{
+  "schemaVersion": "2",
+  "role": "Node.js 后端开发（校招）",
+  "basis": "对照 Node.js 后端校招通用岗位画像，分析缅因大学计算机科学毕业设计 acadeME 的公开源码，固定在提交 745c6adff40c0b33071e9da904f16142a485fea0。岗位画像由 AI 生成。",
+  "scope": "核对题目选择、标签检索、Express 路由挂载与相关测试用例。结论限于当前提交的源码。",
+  "project": {
+    "name": "acadeME",
+    "kind": "缅因大学计算机科学毕业设计",
+    "stack": [
+      "Node.js",
+      "Express",
+      "Sequelize",
+      "PostgreSQL"
+    ],
+    "repo": "https://github.com/jakemmarsh/acadeME"
+  },
+  "jd": {
+    "source": "role-baseline",
+    "label": "Node.js 后端校招通用岗位画像（AI 生成）",
+    "items": [
+      {
+        "id": "JD-01",
+        "text": "能够设计 HTTP 接口并管理请求之间的会话状态",
+        "priority": "must",
+        "level": "verified",
+        "keywords": [
+          "会话状态",
+          "题目难度"
+        ],
+        "evidenceRefs": [
+          "api/index.js:62",
+          "api/routes/quiz.js:199",
+          "api/routes/quiz.js:224",
+          "api/routes/quiz.js:249",
+          "api/routes/quiz.js:302",
+          "api/routes/quiz.js:305",
+          "server.js:95"
+        ],
+        "note": "路由已挂载，答题分数存入 Session 后影响下次查询的难度区间。"
+      },
+      {
+        "id": "JD-02",
+        "text": "能够编写数据库查询并组织关联数据",
+        "priority": "must",
+        "level": "verified",
+        "keywords": [
+          "标签查询",
+          "关联加载"
+        ],
+        "evidenceRefs": [
+          "api/index.js:65",
+          "api/routes/quiz.js:46",
+          "api/routes/quiz.js:53",
+          "api/routes/quiz.js:62",
+          "server.js:95"
+        ],
+        "note": "Express 已挂载推荐入口，处理器按标签过滤，关联加载题目和答案。"
+      },
+      {
+        "id": "JD-03",
+        "text": "能用基准测试说明数据库查询的延迟和数据规模边界",
+        "priority": "plus",
+        "level": "unverified",
+        "evidenceRefs": [
+          "api/__tests__/routes/quiz.spec.js:10"
+        ],
+        "note": "当前用例覆盖响应数组和题目字段，审阅范围内没有延迟或数据规模记录。",
+        "remediation": {
+          "files": [
+            "benchmarks/quiz-suggestions.mjs",
+            "benchmarks/quiz-suggestions.md"
+          ],
+          "changes": [
+            "在固定种子数据的两种规模下，使用同一组标签请求推荐接口，分别测量串行与并发查询。"
+          ],
+          "commands": [
+            "node benchmarks/quiz-suggestions.mjs"
+          ],
+          "metrics": [
+            "数据规模、命中测验数、返回题数、响应体字节数、P95 延迟和错误率"
+          ],
+          "estimate": "半天至一天",
+          "done": [
+            "保存两档数据规模下的预热口径、请求配置和原始结果，能解释响应大小和延迟如何变化。"
+          ]
+        }
+      }
+    ]
+  },
+  "candidate": {
+    "level": "campus",
+    "contribution": [],
+    "metrics": [],
+    "avoid": []
+  },
+  "decision": {
+    "action": {
+      "type": "apply",
+      "summary": "可作为申请偏接口与数据处理的 Node.js 后端校招岗位的项目样例。",
+      "nextStep": "先讲会话分数到查询条件的调用链，再补标签查询的规模化验证。"
+    },
+    "conclusion": "后端入口、会话状态和数据库查询都有可复查的实现，适合说明业务规则如何落实到接口和查询条件。",
+    "highlights": [
+      "会话分数驱动下一题难度",
+      "按测验标签复用题目与答案"
+    ],
+    "pitch": "acadeME 的测验接口用会话分数调整下一题难度，题库接口按标签汇总可复用的题目。",
+    "suitableRoles": "Node.js 后端校招、以 HTTP 接口与数据库交互为主的全栈校招岗位。"
+  },
+  "matches": [
+    {
+      "title": "会话分数驱动下一题难度",
+      "category": "接口与会话状态",
+      "requirement": "能够从 HTTP 入口追踪跨请求状态、分支更新和后续读取。",
+      "finding": "开始测验时把测验对象与初始分数写入会话。校验答案时按当前题目难度加分或扣分，取下一题时再将该分数换算成难度区间。",
+      "analysis": {
+        "flow": "开始测验、校验答案、取题使用不同路由，共享 req.session.quiz。取题处理器查询所选测验和难度区间，并把选中的题目写回会话。",
+        "tradeoffs": "服务器会话保留当前答题进度，读写集中在同一处。跨设备恢复、会话过期和并发答题需要另外定义状态策略。",
+        "limits": "当前查询按测验和难度区间过滤。已答题列表虽然存在，读到的查询条件没有使用它排除已有题目。"
+      },
+      "interview": "按开始测验、校验答案和再次取题的顺序讲。用分数进入查询条件的代码说明业务规则怎样改变返回数据。",
+      "pitch": "从 Express 入口到会话分数，再到 Sequelize 的难度区间，串起一次跨请求状态变化。",
+      "evidence": [
+        {
+          "path": "api/index.js",
+          "startLine": 62,
+          "layer": "entry",
+          "excerpt": "  api.post('/quiz/:quizId/begin', routes.quiz.begin);\n  api.post('/quiz/:quizId/check/:questionId', routes.quiz.checkAnswer);\n  api.get('/quiz/:quizId/question', routes.quiz.getQuestion);"
+        },
+        {
+          "path": "api/routes/quiz.js",
+          "startLine": 199,
+          "layer": "implementation",
+          "excerpt": "      req.session.quiz = quiz.toJSON();\n      req.session.quiz.score = 50;"
+        },
+        {
+          "path": "api/routes/quiz.js",
+          "startLine": 224,
+          "layer": "implementation",
+          "excerpt": "    var normalizedScore = Math.ceil(req.session.quiz.score/10);"
+        },
+        {
+          "path": "api/routes/quiz.js",
+          "startLine": 249,
+          "layer": "implementation",
+          "excerpt": "          difficulty: {\n            gte: normalizedScore,\n            lt: normalizedScore + 2"
+        },
+        {
+          "path": "api/routes/quiz.js",
+          "startLine": 302,
+          "layer": "implementation",
+          "excerpt": "          req.session.quiz.score += req.session.quiz.currentQuestion.difficulty;"
+        },
+        {
+          "path": "api/routes/quiz.js",
+          "startLine": 305,
+          "layer": "implementation",
+          "excerpt": "          req.session.quiz.score -= req.session.quiz.currentQuestion.difficulty;"
+        },
+        {
+          "path": "server.js",
+          "startLine": 95,
+          "layer": "integration",
+          "excerpt": "app.use('/api', api(server));"
+        }
+      ],
+      "questions": [
+        {
+          "question": "一次答题怎样影响下一题？",
+          "answer": "答案校验根据题目难度更新会话分数。取题处理器读取该分数，对换算后的难度窗口执行查询。",
+          "whenUnknown": "先定位分数更新和难度区间读取的两处代码，再解释上下界。"
+        },
+        {
+          "question": "会话里保存了什么？",
+          "answer": "测验对象、分数、当前题目，以及取题时维护的题号和已答题列表。",
+          "whenUnknown": "只列能指到代码的字段，未核实的生命周期单独说明。"
+        },
+        {
+          "question": "能保证远程请求不会取到重复题吗？",
+          "answer": "查询读取测验标识和题目难度，读到的条件没有用已答题列表过滤。",
+          "whenUnknown": "先讲清当前查询条件，再提出同一会话连续取题的验证思路。"
+        }
+      ],
+      "scripts": {
+        "1min": "开始测验把测验对象写入会话。提交答案时按当前题目难度调整分数，取题接口再用更新后的分数决定查询范围。这条调用链把 HTTP 入口、会话状态和数据库条件串在一起。",
+        "3min": "先从三个 Express 路由讲。开始测验把当前测验放进 Session。答案校验按题目难度加分或扣分，下次获取题目按分数计算查询区间。会话负责保存进度，查询负责限定候选。",
+        "5min": {
+          "opening": "场景是根据本轮答题表现挑选下一道难度合适的题。",
+          "implementation": "定位开始测验、检查答案与取题三个路由，说明分数从初始化、写入到查询过滤的顺序。",
+          "tradeoffs": "会话状态让短流程的读写集中在服务器端。长期持久化则取决于进度生命周期与多端恢复需求。",
+          "limits": "已答题列表不等于排除条件。还需要验证区间为空时的接口反馈。",
+          "verification": "用固定难度题集和同一会话分别提交正确与错误答案，断言后续取题符合预期区间。"
+        }
+      },
+      "resumeBullets": [
+        {
+          "text": "将测验分数与当前进度维护在会话状态中，按答题结果更新分数，并据此查询下一道题目难度。",
+          "layer": "source",
+          "kind": "behavior",
+          "evidenceRefs": [
+            "api/routes/quiz.js:199",
+            "api/routes/quiz.js:224",
+            "api/routes/quiz.js:249",
+            "api/routes/quiz.js:302",
+            "api/routes/quiz.js:305"
+          ]
+        }
+      ],
+      "followups": [
+        {
+          "parentIndex": 2,
+          "trigger": "已答题列表不等于排除条件",
+          "question": "如果要保证同一轮不出重复题，怎么验证？",
+          "answer": "让同一会话连续取题，记录返回 ID，并验证候选查询会排除已答题。",
+          "whenUnknown": "先分清会话记录和查询过滤各自负责的行为。"
+        }
+      ],
+      "scriptRefs": {
+        "1min": [
+          "api/routes/quiz.js:199",
+          "api/routes/quiz.js:224",
+          "api/routes/quiz.js:249",
+          "api/routes/quiz.js:302"
+        ],
+        "3min": [
+          "api/routes/quiz.js:199",
+          "api/routes/quiz.js:224",
+          "api/routes/quiz.js:249",
+          "api/routes/quiz.js:302"
+        ],
+        "5min": [
+          "api/routes/quiz.js:199",
+          "api/routes/quiz.js:224",
+          "api/routes/quiz.js:249",
+          "api/routes/quiz.js:302"
+        ]
+      }
+    },
+    {
+      "title": "按测验标签复用题目与答案",
+      "category": "数据库查询",
+      "requirement": "能够说明多表关联查询的输入、输出及规模变化的影响。",
+      "finding": "推荐接口拆分标签并转为小写，以包含条件筛选测验，关联加载题目和答案，再汇总为题目列表。",
+      "analysis": {
+        "flow": "Express 路由把查询参数交给处理器，处理器构造标签条件。Sequelize 加载 Quiz、Question 与 Answer，最后返回题目数组。",
+        "tradeoffs": "在查询中声明关联，处理器只需整理返回结构。命中数据增加时，加载的关联实体和响应体也可能增长。",
+        "limits": "当前分支没有明确的分页、排序和题目去重策略。源码能说明加载路径，单靠查询语句无法估算延迟。"
+      },
+      "interview": "从一组标签讲到查询条件、关联实体和返回数组，再把性能问题落到可测的请求场景上。",
+      "pitch": "从标签过滤、题目及答案的关联加载，一直讲到返回数组的规模边界。",
+      "evidence": [
+        {
+          "path": "api/index.js",
+          "startLine": 65,
+          "layer": "entry",
+          "excerpt": "  api.get('/quiz/suggestions', routes.quiz.suggestQuestions);"
+        },
+        {
+          "path": "api/routes/quiz.js",
+          "startLine": 46,
+          "layer": "implementation",
+          "excerpt": "    tags = _.map(tags.split(','), function(tag) { return tag.toLowerCase(); });\n\n    models.Quiz.findAll({\n      where: Sequelize.or("
+        },
+        {
+          "path": "api/routes/quiz.js",
+          "startLine": 53,
+          "layer": "implementation",
+          "excerpt": "        {\n          model: models.Question,\n          include: [models.Answer]\n        }"
+        },
+        {
+          "path": "api/routes/quiz.js",
+          "startLine": 62,
+          "layer": "implementation",
+          "excerpt": "        suggestedQuestions = suggestedQuestions.concat(quiz.Questions);"
+        },
+        {
+          "path": "api/__tests__/routes/quiz.spec.js",
+          "startLine": 10,
+          "layer": "runtime",
+          "excerpt": "    request(url)\n    .get('quiz/suggestions?tags=test,lorem,ipsum')"
+        },
+        {
+          "path": "server.js",
+          "startLine": 95,
+          "layer": "integration",
+          "excerpt": "app.use('/api', api(server));"
+        }
+      ],
+      "questions": [
+        {
+          "question": "接口返回的是测验还是题目？",
+          "answer": "从测验查询开始，加载题目和答案，再把命中测验里的题目列表合并返回。",
+          "whenUnknown": "分别指出 findAll 的查询模型与最后 concat 的数组。"
+        },
+        {
+          "question": "查询为什么还加载答案？",
+          "answer": "推荐列表需要携带题目关联的答案。处理器可以直接返回查询得到的题目对象。",
+          "whenUnknown": "先说明当前 include 的关系，具体执行计划留给验证。"
+        },
+        {
+          "question": "怎样评估标签命中变多后的表现？",
+          "answer": "固定标签和请求条件，增加命中测验数量，记录响应大小、返回行数和接口延迟。",
+          "whenUnknown": "先说明测试覆盖了响应结构，再给出可复现的测量口径。"
+        }
+      ],
+      "scripts": {
+        "1min": "先把标签拆分并转换为小写，再用包含条件筛选测验。查询同时加载题目和答案，最后整理并返回题目列表。",
+        "3min": "请求提供标签字符串。处理器规范大小写，从测验层筛选候选，题目和答案通过关联查询加载，最后合并题目列表。已有测试覆盖响应类型和字段，延迟仍需要在不同数据规模下验证。",
+        "5min": {
+          "opening": "把问题描述成题库复用：已有测验的标签提供推荐候选范围。",
+          "implementation": "依次讲路由、标签包含条件、关联载入和题目数组返回。",
+          "tradeoffs": "关联查询方便复用返回结构。命中数据越多，响应体越需要控制。",
+          "limits": "顺序、去重和分页需要单独验证，不能从包含查询推断已经限制了返回规模。",
+          "verification": "固定标签，增加测验与题目数量，反复查询并记录耗时、行数和返回体字节数。"
+        }
+      },
+      "resumeBullets": [
+        {
+          "text": "以测验为起点实现标签查询与题目、答案的关联加载，将命中测验的题目汇总为可复用的推荐列表。",
+          "layer": "source",
+          "kind": "behavior",
+          "evidenceRefs": [
+            "api/routes/quiz.js:46",
+            "api/routes/quiz.js:53",
+            "api/routes/quiz.js:62"
+          ]
+        }
+      ],
+      "followups": [
+        {
+          "parentIndex": 2,
+          "trigger": "命中数据越多，响应体越需要控制",
+          "question": "如果加分页，在哪一层划分页边界？",
+          "answer": "明确客户端按测验还是题目翻页。本接口返回题目，按题目分页需稳定的排序和页边界。",
+          "whenUnknown": "先说当前 API 的返回实体，再说明需要确认分页语义。"
+        }
+      ],
+      "scriptRefs": {
+        "1min": [
+          "api/routes/quiz.js:46",
+          "api/routes/quiz.js:53",
+          "api/routes/quiz.js:62",
+          "api/__tests__/routes/quiz.spec.js:10"
+        ],
+        "3min": [
+          "api/routes/quiz.js:46",
+          "api/routes/quiz.js:53",
+          "api/routes/quiz.js:62",
+          "api/__tests__/routes/quiz.spec.js:10"
+        ],
+        "5min": [
+          "api/routes/quiz.js:46",
+          "api/routes/quiz.js:53",
+          "api/routes/quiz.js:62",
+          "api/__tests__/routes/quiz.spec.js:10"
+        ]
+      }
+    }
+  ],
+  "gaps": [
+    "本例展示公开学生项目的源码分析，项目成员分工和运行效果没有作归因。"
+  ]
+}

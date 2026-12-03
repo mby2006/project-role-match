@@ -546,17 +546,6 @@ h1 {
 .deliverable h3 { margin: 0 0 10px; font-size: 17px; }
 .resume { margin-top: 22px; border-color: var(--accent); }
 .resume h2 { margin: 0; font-size: 18px; }
-.copy-btn {
-  padding: 5px 12px;
-  border: 1px solid var(--border-strong);
-  border-radius: 999px;
-  background: var(--surface);
-  color: var(--text);
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-}
-.copy-btn:hover { border-color: var(--accent); color: var(--accent); }
 .resume-meta { display: flex; flex-wrap: wrap; gap: 6px 28px; margin: 14px 0 0; }
 .resume-meta > div { display: flex; gap: 8px; align-items: baseline; }
 .resume-meta dt { color: var(--muted); font-size: 11px; letter-spacing: .1em; }
@@ -760,6 +749,27 @@ h1 {
 }
 
 
+.report-actions, .jd-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin: 12px 0; }
+.report-action { min-height: 32px; padding: 4px 10px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--surface); color: var(--text); font: inherit; }
+button.report-action { cursor: pointer; }
+.report-action:hover { border-color: var(--accent); }
+.resume-bullets .report-action { margin: 2px 0 2px 8px; }
+.js-action[hidden], #jd-count[hidden], [data-jd-level][hidden] { display: none; }
+#jd-count, #report-feedback { color: var(--muted); }
+.script-copy { margin: 10px 0; }
+.jd-table tr[id], .highlight-list li[id], .deliverable[id] { scroll-margin-top: 5rem; }
+@media print {
+  :root, :root[data-theme="dark"], :root:not([data-theme="light"]) {
+    color-scheme: light; --surface: #fff; --surface-2: #f5f5f5; --text: #111; --muted: #444;
+    --border: #ccc; --code-bg: #eee; --accent: #075b55; --accent-soft: #e9f4f2; --warn: #7d3708; --warn-soft: #fcf2e9;
+  }
+  .report-actions, .js-action, .jd-controls, .script-copy { display: none !important; }
+  .jd-table [data-jd-level][hidden] { display: table-row; }
+  .card.deliverable, .card.resume { break-inside: auto; }
+  .card, .script-block, .script-seg { background: #fff; }
+}
+
+
 .checklist { margin-top: 24px; }
 .checklist .tasks { list-style: none; padding: 0; }
 .checklist .tasks > li { padding: 12px 0; border-top: 1px solid var(--border); }
@@ -787,6 +797,7 @@ h1 {
 <a href="#jd-JD-02"><span>JD</span>掌握数据库约束与数据一致性</a>
 <a href="#jd-JD-03"><span>JD</span>具备高并发写入与压测经验</a>
 <a href="#deliverables"><span>05</span>求职交付物</a>
+<a href="#deliverable-1"><span>亮点</span>防止重复预约</a>
 <a href="#knowledge"><span>06</span>八股 / 知识地图</a>
 <a class="nav-drill" href="2026-12-03-Java-后端工程师.drill.html" data-drill-link>▸ 交互式练习</a>
 <a href="#gaps"><span>--</span>待核实事项</a>
@@ -799,6 +810,7 @@ h1 {
 <p class="eyebrow">证据化面试作战包</p>
 <h1>Java 后端工程师</h1>
 <p class="hero-sub">预约样例 bookings（课程项目） · 本次检查的是工作区文件</p>
+<div class="report-actions"><button class="report-action js-action" type="button" data-report-print hidden>打印 / 保存 PDF</button><span id="report-feedback" role="status"></span></div>
 </header>
 <section class="card decision-card" id="decision">
 <div class="overview-head"><h2>30 秒决策卡</h2><div class="stats"><span>定位：校招</span><span>必备 2/2 有证据 · 加分 0/1 有证据</span></div></div>
@@ -810,7 +822,7 @@ h1 {
 </div>
 <dl class="decision-grid">
 <div><dt>匹配结论</dt><dd><p>与 Java 后端通用岗位画像的部分要求匹配：接口设计与数据库一致性有源码证据；高并发写入缺少证据，需补充。</p></dd></div>
-<div><dt>主打亮点</dt><dd><ul class="highlight-list"><li><strong>防止重复预约</strong></li></ul></dd></div>
+<div><dt>主打亮点</dt><dd><ul class="highlight-list"><li id="highlight-1"><strong>防止重复预约</strong><div><p>用数据库组合唯一约束把重复预约判断收敛到存储层，保证同一用户同一时段只有一条记录。</p></div></li></ul></dd></div>
 <div><dt>一句话介绍</dt><dd><p>这个项目用数据库组合唯一约束加冲突更新分支，把重复预约的判断收敛到存储层，保证同一用户同一时段只有一条记录。</p></dd></div>
 <div><dt>适合岗位</dt><dd><p>初级 Java 后端、后端开发实习/校招岗位，偏 CRUD 与数据一致性方向。</p></dd></div>
 <div><dt>不要主动展开</dt><dd><ul class="highlight-list"><li>尚未上线的支付模块</li></ul></dd></div>
@@ -840,6 +852,8 @@ h1 {
 <tr><td class="c-req">AI 应用开发（AI 生成画像）</td><td><span class="pri pri-bonus">通用画像</span></td><td>0/1</td><td>1/1</td><td>不建议主投：与项目证据基本不对口</td></tr></tbody>
 </table></div>
 <ul class="cmp-gaps"><li><b>T1 后端开发（校招 JD）</b> 还缺：T1-02 了解缓存设计与一致性</li><li><b>T2 AI 应用开发（AI 生成画像）</b> 还缺：T2-01 具备检索增强生成（RAG）落地经验</li></ul>
+<details><summary>T1 后端开发（校招 JD） · 逐条对照</summary><ul><li><code>T1-01</code> 掌握数据库约束与事务 · 必备 · 已证实<br>依据：<code>schema.sql:5</code>、<code>bookings.mjs:6</code>、<code>server.mjs:8</code><br>建表约束、冲突写入与路由挂载都读到。</li><li><code>T1-02</code> 了解缓存设计与一致性 · 必备 · 未证实<br>样例没有缓存层代码或配置。</li></ul></details>
+<details><summary>T2 AI 应用开发（AI 生成画像） · 逐条对照</summary><ul><li><code>T2-01</code> 具备检索增强生成（RAG）落地经验 · 必备 · 明确未实现<br>样例没有向量检索、切分或模型调用代码。</li><li><code>T2-02</code> 能设计接口与数据模型 · 加分 · 部分证实<br>依据：<code>bookings.mjs:3</code>、<code>schema.sql:5</code><br>有接口与建表，但模型很薄，没有完整的领域建模。</li></ul></details>
 </section>
 <section class="card" id="portfolio" style="margin-top:24px">
 <div class="overview-head"><h2>多项目 portfolio</h2><div class="stats"><span><strong>2</strong>个其他项目</span></div></div>
@@ -860,20 +874,28 @@ h1 {
 </section>
 <section class="card" id="jd-matrix" style="margin-top:24px">
 <div class="overview-head"><h2>岗位要求逐条对照</h2><div class="stats"><span><strong>3</strong>条要求</span></div></div>
-<p class="hero-sub">Java 后端通用岗位画像（AI 生成，非用户提供的 JD，待核对）</p>
+<p class="hero-sub">Java 后端通用岗位画像（AI 生成，非用户提供的 JD，待核对） · 通用岗位画像</p>
+<p class="hero-sub"><strong>判断依据</strong>　仅提供岗位名称，按 Java 后端常见职责生成通用岗位画像作为核对基准，并逐条对照预约样例的源码。<br><strong>检查范围</strong>　预约样例的路由注册函数、处理器、写入 SQL、建表定义，以及应用挂载（server.mjs）。</p>
+<div class="jd-controls js-action" hidden>
+<label for="jd-status-filter">匹配度</label>
+<select class="report-action" id="jd-status-filter" aria-controls="jd-rows">
+<option value="">全部</option><option value="verified">已证实</option><option value="partial">部分证实</option><option value="unverified">未证实</option><option value="not-implemented">明确未实现</option>
+</select>
+<span id="jd-count" role="status"></span>
+</div>
 <div class="jd-table-wrap"><table class="jd-table">
 <colgroup><col class="c-id"><col class="c-req"><col class="c-pri"><col class="c-status"><col class="c-ref"></colgroup>
 <thead><tr><th>编号</th><th>要求</th><th>优先级</th><th>匹配度</th><th>证据引用</th></tr></thead>
-<tbody><tr><td><code>JD-01</code></td><td class="c-req">具备接口设计与请求处理能力</td><td><span class="pri">必备</span></td><td><span class="status status-verified">已证实</span></td><td><span class="ref-list"><code>bookings.mjs:2</code><code>bookings.mjs:3</code><code>server.mjs:8</code></span></td></tr>
-<tr><td><code>JD-02</code></td><td class="c-req">掌握数据库约束与数据一致性</td><td><span class="pri">必备</span></td><td><span class="status status-partial">部分证实</span></td><td><span class="ref-list"><code>schema.sql:5</code><code>bookings.mjs:6</code></span></td></tr>
-<tr><td><code>JD-03</code></td><td class="c-req">具备高并发写入与压测经验</td><td><span class="pri pri-bonus">加分</span></td><td><span class="status status-unverified">未证实</span></td><td>—</td></tr></tbody>
+<tbody id="jd-rows"><tr id="jd-row-1" data-jd-level="verified"><td><code>JD-01</code></td><td class="c-req">具备接口设计与请求处理能力</td><td><span class="pri">必备</span></td><td><span class="status status-verified">已证实</span></td><td><span class="ref-list"><code>bookings.mjs:2</code><code>bookings.mjs:3</code><code>server.mjs:8</code></span></td></tr>
+<tr id="jd-row-2" data-jd-level="partial"><td><code>JD-02</code></td><td class="c-req">掌握数据库约束与数据一致性</td><td><span class="pri">必备</span></td><td><span class="status status-partial">部分证实</span></td><td><span class="ref-list"><code>schema.sql:5</code><code>bookings.mjs:6</code></span></td></tr>
+<tr id="jd-row-3" data-jd-level="unverified"><td><code>JD-03</code></td><td class="c-req">具备高并发写入与压测经验</td><td><span class="pri pri-bonus">加分</span></td><td><span class="status status-unverified">未证实</span></td><td>—</td></tr></tbody>
 </table></div>
 </section>
 <h2 class="details-heading">岗位要求下钻（证据分析）</h2>
 <article class="card match" id="jd-JD-01">
 <div class="match-head"><span class="match-index">JD-01</span><div><span class="badge status-verified">已证实</span><h2>具备接口设计与请求处理能力</h2></div></div>
 <p class="requirement"><span class="label">优先级</span>必备　<span class="label">说明</span>路由注册、处理器取参与写库都读到，server.mjs 把该路由挂到 /api。</p>
-<div class="block"><h3>证据来源：防止重复预约</h3><ul class="evidence"><li><a href="../bookings.mjs"><code>bookings.mjs</code></a><span class="lines">第 2 行</span><span class="layer">入口</span></li>
+<div class="block"><h3>证据来源：防止重复预约</h3><p class="requirement"><span class="label">数据库与数据一致性</span>数据库约束与接口重试</p><ul class="evidence"><li><a href="../bookings.mjs"><code>bookings.mjs</code></a><span class="lines">第 2 行</span><span class="layer">入口</span></li>
 <li><a href="../bookings.mjs"><code>bookings.mjs</code></a><span class="lines">第 3–4 行</span><span class="layer">实现</span></li>
 <li><a href="../server.mjs"><code>server.mjs</code></a><span class="lines">第 8–9 行</span><span class="layer">接入</span></li></ul></div>
 <div class="block"><h3>该亮点的其他证据</h3><ul class="evidence"><li><a href="../bookings.mjs"><code>bookings.mjs</code></a><span class="lines">第 6–7 行</span><span class="layer">实现</span></li>
@@ -909,9 +931,9 @@ h1 {
 
 <h2 class="details-heading" id="deliverables">求职交付物</h2>
 <section class="card resume" id="resume">
-<div class="overview-head"><h2>简历项目经历（可直接复制）</h2><button class="copy-btn" type="button" data-copy="resume-plain">复制</button></div>
+<div class="overview-head"><h2>简历项目经历（可直接复制）</h2><button class="report-action js-action" type="button" data-copy="resume-plain" hidden>复制整段</button></div>
 <dl class="resume-meta"><div><dt>项目</dt><dd>预约样例 bookings（课程项目）</dd></div><div><dt>角色</dt><dd>后端开发（独立完成）</dd></div><div><dt>时间</dt><dd>2026.03–2026.06</dd></div><div><dt>技术栈</dt><dd>Node.js、Express、PostgreSQL</dd></div><div><dt>仓库</dt><dd>git@github.com:example/bookings.git</dd></div></dl>
-<ul class="resume-bullets"><li>通过数据库组合唯一约束与冲突更新分支处理重复预约，预约接口以参数化 SQL 写入并返回记录 ID。</li><li>编写预约表唯一约束迁移脚本，将重复预约从 3 次/日降到 0。</li></ul>
+<ul class="resume-bullets"><li>通过数据库组合唯一约束与冲突更新分支处理重复预约，预约接口以参数化 SQL 写入并返回记录 ID。<button class="report-action js-action" type="button" data-copy="resume-bullet-1" hidden>复制第 1 条</button><span id="resume-bullet-1" hidden>通过数据库组合唯一约束与冲突更新分支处理重复预约，预约接口以参数化 SQL 写入并返回记录 ID。</span></li><li>编写预约表唯一约束迁移脚本，将重复预约从 3 次/日降到 0。<button class="report-action js-action" type="button" data-copy="resume-bullet-2" hidden>复制第 2 条</button><span id="resume-bullet-2" hidden>编写预约表唯一约束迁移脚本，将重复预约从 3 次/日降到 0。</span></li></ul>
 <pre id="resume-plain" class="resume-plain" hidden>项目：预约样例 bookings（课程项目）
 角色：后端开发（独立完成）
 时间：2026.03–2026.06
@@ -924,49 +946,21 @@ h1 {
 <ul class="bullet-list"><li><p>通过数据库组合唯一约束与冲突更新分支处理重复预约，预约接口以参数化 SQL 写入并返回记录 ID。</p><div class="provenance"><div>依据：schema.sql:5、bookings.mjs:3、bookings.mjs:6</div></div><span class="bullet-meta">源码可证 · 行为型</span></li><li><p>编写预约表唯一约束迁移脚本，将重复预约从 3 次/日降到 0。</p><br><span class="bullet-meta">量化结果：重复预约从 3 次/日降到 0</span><div class="provenance"><div>量化来源（重复预约数）：3 次/日降到 0 ｜ 来源：自报 ｜ 口径：本地测试环境，改造前后各一周的人工统计</div><div>已确认原话：「那个唯一约束Migration是我自己写的」（对话）</div><div>依据：contrib-1、schema.sql:5</div></div><span class="bullet-meta">用户确认 · 成果型</span></li></ul>
 </details>
 <h3>写作检查</h3><p>所有条目均通过长度和开头检查。</p><h3>必备关键词覆盖</h3><ul><li><strong>JD-01</strong>　预约接口（第 1 条）；参数化 SQL（第 1 条）</li><li><strong>JD-02</strong>　唯一约束（第 1、2 条）</li></ul>
-<script>
-(() => {
-  const button = document.querySelector('[data-copy="resume-plain"]');
-  const source = document.getElementById("resume-plain");
-  if (!button || !source) return;
-  const done = () => {
-    button.textContent = "已复制";
-    setTimeout(() => { button.textContent = "复制"; }, 1600);
-  };
-  const fallback = (text) => {
-    const area = document.createElement("textarea");
-    area.value = text;
-    area.setAttribute("readonly", "");
-    area.style.position = "fixed";
-    area.style.opacity = "0";
-    document.body.appendChild(area);
-    area.select();
-    try {
-      if (document.execCommand("copy")) done();
-      else button.textContent = "请手动选中";
-    } catch {
-      button.textContent = "请手动选中";
-    } finally {
-      area.remove();
-    }
-  };
-  button.addEventListener("click", () => {
-    const text = source.textContent;
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(text).then(done, () => fallback(text));
-    } else {
-      fallback(text);
-    }
-  });
-})();
-</script>
 </section>
 <article class="card deliverable" id="deliverable-1">
 <h3>1. 防止重复预约</h3>
 <span class="mini-label">分时长讲稿</span><div class="script-tabs">
-<details class="script-block"><summary>1 分钟 <span class="pace">预计 22 秒 · 约 86 字</span></summary><div><p>这个项目的预约写入用数据库组合唯一约束处理重复预约：接口收到用户和时段后直接写入，命中唯一约束就更新已有记录并返回它的 ID。这样不用先查再插，并发下也不会产生两条重复记录。</p></div><div class="script-refs">依据：<code>bookings.mjs:2</code>、<code>bookings.mjs:6</code>、<code>schema.sql:5</code></div></details>
-<details class="script-block"><summary>3 分钟 <span class="pace">预计 1 分 2 秒 · 约 246 字</span></summary><div><p>预约模块对外暴露一个 POST 接口。请求进来后从请求体取出用户 ID 和时段 ID，直接用一条带 ON CONFLICT 的 INSERT 写入数据库。唯一约束是用户和时段的组合，所以同一用户重复预约同一时段会命中冲突，走 DO UPDATE 分支并用 RETURNING 拿回已有记录的 ID。这里用 DO UPDATE 而不是 DO NOTHING，是因为需要在一条语句里返回 ID。取舍是冲突时也会走一次更新路径，要考虑写放大。边界是它只保证同一用户同一时段不重复，不保证一个时段只能被一个人预约，这块样例里也没有并发压测数据。</p></div><div class="script-refs">依据：<code>bookings.mjs:2</code>、<code>bookings.mjs:6</code>、<code>schema.sql:5</code></div></details>
-<details class="script-block"><summary>5 分钟 <span class="pace">预计 1 分 53 秒 · 约 451 字</span></summary><div><div class="script-seg"><span class="seg-label">开场</span><span class="seg-pace">约 10 秒</span><p>从业务问题讲起：用户可能因为网络重试对同一时段提交多次预约，需要在存储层兜底。</p></div><div class="script-seg"><span class="seg-label">实现</span><span class="seg-pace">约 36 秒</span><p>项目里路由注册函数暴露 POST /bookings，处理器从请求体拿到 userId 和 slotId，用参数化 SQL 写入。建表时定义了 UNIQUE (user_id, slot_id)，写入语句用 ON CONFLICT DO UPDATE SET 配合 RETURNING id，保证冲突时仍能返回记录 ID。</p></div><div class="script-seg"><span class="seg-label">取舍</span><span class="seg-pace">约 39 秒</span><p>设计上把幂等判断放在数据库，好处是多个请求处理器共享同一条约束，<mark class="break-point" title="可能被追问：如果唯一约束改成数据库之外的分布式锁，会有什么不同？">不需要各自实现分布式锁<sup>1</sup></mark>。为什么不用先查再插：查询和写入之间存在竞态，两个请求可能都查不到再都写入；唯一约束是数据库层面最后一道保证。为什么用 DO UPDATE 而不是 DO NOTHING：DO NOTHING 跳过冲突行，RETURNING 拿不到该行 ID。</p></div><div class="script-seg"><span class="seg-label">边界</span><span class="seg-pace">约 21 秒</span><p>取舍与边界：冲突更新仍有写放大和触发器副作用的风险；约束只覆盖用户与时段组合，一个时段多人预约不在保证范围内；样例没有并发压测和异常到状态码的映射，这些属于待核实。</p></div><div class="script-seg"><span class="seg-label">验证</span><span class="seg-pace">约 8 秒</span><p><mark class="break-point" title="可能被追问：压测时怎么判断有没有产生重复记录？">验证方法是并发提交相同用户和时段<sup>2</sup></mark>，断言最终只有一行且返回 ID 一致。</p></div></div><div class="break-list"><div><b>〔1〕</b>可能被追问：如果唯一约束改成数据库之外的分布式锁，会有什么不同？</div><div><b>〔2〕</b>可能被追问：压测时怎么判断有没有产生重复记录？</div></div>
+<details class="script-block"><summary>1 分钟 <span class="pace">预计 22 秒 · 约 86 字</span></summary><div class="script-copy"><button class="report-action js-action" type="button" data-copy="script-copy-1-1" hidden>复制 1 分钟讲稿</button><pre id="script-copy-1-1" hidden>这个项目的预约写入用数据库组合唯一约束处理重复预约：接口收到用户和时段后直接写入，命中唯一约束就更新已有记录并返回它的 ID。这样不用先查再插，并发下也不会产生两条重复记录。</pre></div><div><p>这个项目的预约写入用数据库组合唯一约束处理重复预约：接口收到用户和时段后直接写入，命中唯一约束就更新已有记录并返回它的 ID。这样不用先查再插，并发下也不会产生两条重复记录。</p></div><div class="script-refs">依据：<code>bookings.mjs:2</code>、<code>bookings.mjs:6</code>、<code>schema.sql:5</code></div></details>
+<details class="script-block"><summary>3 分钟 <span class="pace">预计 1 分 2 秒 · 约 246 字</span></summary><div class="script-copy"><button class="report-action js-action" type="button" data-copy="script-copy-1-3" hidden>复制 3 分钟讲稿</button><pre id="script-copy-1-3" hidden>预约模块对外暴露一个 POST 接口。请求进来后从请求体取出用户 ID 和时段 ID，直接用一条带 ON CONFLICT 的 INSERT 写入数据库。唯一约束是用户和时段的组合，所以同一用户重复预约同一时段会命中冲突，走 DO UPDATE 分支并用 RETURNING 拿回已有记录的 ID。这里用 DO UPDATE 而不是 DO NOTHING，是因为需要在一条语句里返回 ID。取舍是冲突时也会走一次更新路径，要考虑写放大。边界是它只保证同一用户同一时段不重复，不保证一个时段只能被一个人预约，这块样例里也没有并发压测数据。</pre></div><div><p>预约模块对外暴露一个 POST 接口。请求进来后从请求体取出用户 ID 和时段 ID，直接用一条带 ON CONFLICT 的 INSERT 写入数据库。唯一约束是用户和时段的组合，所以同一用户重复预约同一时段会命中冲突，走 DO UPDATE 分支并用 RETURNING 拿回已有记录的 ID。这里用 DO UPDATE 而不是 DO NOTHING，是因为需要在一条语句里返回 ID。取舍是冲突时也会走一次更新路径，要考虑写放大。边界是它只保证同一用户同一时段不重复，不保证一个时段只能被一个人预约，这块样例里也没有并发压测数据。</p></div><div class="script-refs">依据：<code>bookings.mjs:2</code>、<code>bookings.mjs:6</code>、<code>schema.sql:5</code></div></details>
+<details class="script-block"><summary>5 分钟 <span class="pace">预计 1 分 53 秒 · 约 451 字</span></summary><div class="script-copy"><button class="report-action js-action" type="button" data-copy="script-copy-1-5" hidden>复制 5 分钟讲稿</button><pre id="script-copy-1-5" hidden>从业务问题讲起：用户可能因为网络重试对同一时段提交多次预约，需要在存储层兜底。
+
+项目里路由注册函数暴露 POST /bookings，处理器从请求体拿到 userId 和 slotId，用参数化 SQL 写入。建表时定义了 UNIQUE (user_id, slot_id)，写入语句用 ON CONFLICT DO UPDATE SET 配合 RETURNING id，保证冲突时仍能返回记录 ID。
+
+设计上把幂等判断放在数据库，好处是多个请求处理器共享同一条约束，不需要各自实现分布式锁。为什么不用先查再插：查询和写入之间存在竞态，两个请求可能都查不到再都写入；唯一约束是数据库层面最后一道保证。为什么用 DO UPDATE 而不是 DO NOTHING：DO NOTHING 跳过冲突行，RETURNING 拿不到该行 ID。
+
+取舍与边界：冲突更新仍有写放大和触发器副作用的风险；约束只覆盖用户与时段组合，一个时段多人预约不在保证范围内；样例没有并发压测和异常到状态码的映射，这些属于待核实。
+
+验证方法是并发提交相同用户和时段，断言最终只有一行且返回 ID 一致。</pre></div><div><div class="script-seg"><span class="seg-label">开场</span><span class="seg-pace">约 10 秒</span><p>从业务问题讲起：用户可能因为网络重试对同一时段提交多次预约，需要在存储层兜底。</p></div><div class="script-seg"><span class="seg-label">实现</span><span class="seg-pace">约 36 秒</span><p>项目里路由注册函数暴露 POST /bookings，处理器从请求体拿到 userId 和 slotId，用参数化 SQL 写入。建表时定义了 UNIQUE (user_id, slot_id)，写入语句用 ON CONFLICT DO UPDATE SET 配合 RETURNING id，保证冲突时仍能返回记录 ID。</p></div><div class="script-seg"><span class="seg-label">取舍</span><span class="seg-pace">约 39 秒</span><p>设计上把幂等判断放在数据库，好处是多个请求处理器共享同一条约束，<mark class="break-point" title="可能被追问：如果唯一约束改成数据库之外的分布式锁，会有什么不同？">不需要各自实现分布式锁<sup>1</sup></mark>。为什么不用先查再插：查询和写入之间存在竞态，两个请求可能都查不到再都写入；唯一约束是数据库层面最后一道保证。为什么用 DO UPDATE 而不是 DO NOTHING：DO NOTHING 跳过冲突行，RETURNING 拿不到该行 ID。</p></div><div class="script-seg"><span class="seg-label">边界</span><span class="seg-pace">约 21 秒</span><p>取舍与边界：冲突更新仍有写放大和触发器副作用的风险；约束只覆盖用户与时段组合，一个时段多人预约不在保证范围内；样例没有并发压测和异常到状态码的映射，这些属于待核实。</p></div><div class="script-seg"><span class="seg-label">验证</span><span class="seg-pace">约 8 秒</span><p><mark class="break-point" title="可能被追问：压测时怎么判断有没有产生重复记录？">验证方法是并发提交相同用户和时段<sup>2</sup></mark>，断言最终只有一行且返回 ID 一致。</p></div></div><div class="break-list"><div><b>〔1〕</b>可能被追问：如果唯一约束改成数据库之外的分布式锁，会有什么不同？</div><div><b>〔2〕</b>可能被追问：压测时怎么判断有没有产生重复记录？</div></div>
 <div class="break-hint">讲稿里带〔n〕的句子就是这些点。</div><div class="script-refs">依据：<code>bookings.mjs:2</code>、<code>bookings.mjs:6</code>、<code>schema.sql:5</code></div></details>
 </div>
 <span class="mini-label">追问树</span><div class="followup"><div class="parent">〔1〕承接：为什么不先查有没有预约，再决定要不要插入？</div><div>追问：如果唯一约束改成数据库之外的分布式锁，会有什么不同？</div><div>答：<p>分布式锁把幂等判断移到应用层之外，需要额外的锁服务与失效处理；唯一约束依赖数据库事务，实现更简单但与存储耦合。本项目源码里用的是唯一约束。（通用原理：锁与约束是两类幂等手段。）</p></div><div class="break-note">打断点：不需要各自实现分布式锁</div><div class="unknown">不会时：这块我没有实际做过分布式锁，能讲清楚的是本项目为什么选唯一约束，边界是它只覆盖组合键。</div></div><div class="followup depth-2"><div class="parent">〔3〕<span class="fu-layer">L2</span> 承接：如果唯一约束改成数据库之外的分布式锁，会有什么不同？</div><div>追问：那分布式锁超时失效了呢，唯一约束还拦得住吗？</div><div>答：<p>锁超时后两个请求都可能进入写入，唯一约束仍然是最后一道保证：后到的会冲突并走更新分支，不会产生第二行；但锁失效会带来重复执行业务逻辑的风险。（通用原理：样例没有实现分布式锁。）</p></div><div class="unknown">不会时：没实操过锁续期就说没做过，只讲清一点：本项目兜底的是数据库约束，锁失效也不会写出重复行。</div></div><div class="followup depth-3"><div class="parent">〔4〕<span class="fu-layer">L3</span> 承接：那分布式锁超时失效了呢，唯一约束还拦得住吗？</div><div>追问：如果换成 Redis 锁，续期应该怎么做？</div><div>答：<p>看门狗线程或定时任务在锁过期前续期，续期失败就放弃执行并释放；业务执行时间要能被锁的最长持有时间兜住。（通用原理：本项目未接入 Redis。）</p></div><div class="unknown">不会时：直接说没做过 Redisson 之类实现，只保留「锁要能被续期、业务不能超过锁的持有时间」这一条。</div></div><div class="followup"><div class="parent">〔2〕承接：如何验证重复请求的行为？</div><div>追问：压测时怎么判断有没有产生重复记录？</div><div>答：<p>并发提交相同用户与时段后，直接查表断言行数与返回 ID 是否唯一。样例没有压测脚本，这部分按通用验证思路回答。</p></div><div class="break-note">打断点：验证方法是并发提交相同用户和时段</div><div class="unknown">不会时：样例没有压测记录，我会说明这是待核实项，并讲清理论上应如何验证。</div></div>
@@ -1037,6 +1031,92 @@ h1 {
 </main>
 </div>
 <button class="theme-toggle" id="theme-toggle" type="button" aria-label="切换主题"><span class="dot" aria-hidden="true"></span><span id="theme-label">深色</span></button>
+<script>
+
+(() => {
+  const button = document.querySelector("[data-report-print]");
+  if (!button) return;
+  button.hidden = false;
+  button.addEventListener("click", () => window.print());
+  let opened = [];
+  window.addEventListener("beforeprint", () => {
+    opened.push(...document.querySelectorAll("main details:not([open])"));
+    opened.forEach((detail) => { detail.open = true; });
+  });
+  window.addEventListener("afterprint", () => {
+    opened.forEach((detail) => { detail.open = false; });
+    opened = [];
+  });
+})();
+
+(() => {
+  const feedback = document.getElementById("report-feedback");
+  const copy = async (button) => {
+    const text = document.getElementById(button.dataset.copy)?.textContent;
+    if (!text || button.getAttribute("aria-disabled") === "true") return;
+    const label = button.textContent;
+    button.setAttribute("aria-disabled", "true");
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const area = document.createElement("textarea");
+      area.value = text;
+      area.readOnly = true;
+      area.style.position = "fixed";
+      area.style.opacity = "0";
+      document.body.append(area);
+      let copied = false;
+      try {
+        area.select();
+        copied = document.execCommand("copy");
+      } catch {} finally {
+        area.remove();
+        button.focus({ preventScroll: true });
+      }
+      if (!copied) {
+        button.removeAttribute("aria-disabled");
+        window.prompt("请选择并手动复制", text);
+        return;
+      }
+    }
+    feedback.textContent = "已复制到剪贴板";
+    button.textContent = "已复制";
+    window.setTimeout(() => {
+      button.textContent = label;
+      button.removeAttribute("aria-disabled");
+    }, 900);
+  };
+  document.querySelectorAll("[data-copy]").forEach((button) => {
+    button.hidden = false;
+    button.addEventListener("click", () => copy(button));
+  });
+
+  const filter = document.getElementById("jd-status-filter");
+  if (!filter) return;
+  const count = document.getElementById("jd-count");
+  const rows = [...document.querySelectorAll("[data-jd-level]")];
+  const applyFilter = () => {
+    let shown = 0;
+    for (const row of rows) {
+      row.hidden = Boolean(filter.value && row.dataset.jdLevel !== filter.value);
+      if (!row.hidden) shown++;
+    }
+    count.textContent = "显示 " + shown + " / " + rows.length + " 条";
+  };
+  filter.closest(".jd-controls").hidden = false;
+  filter.addEventListener("change", applyFilter);
+  document.querySelectorAll("a[data-jd-row]").forEach((link) => {
+    link.addEventListener("click", () => {
+      const row = document.getElementById(link.dataset.jdRow);
+      if (row.hidden) {
+        filter.value = "";
+        applyFilter();
+      }
+    });
+  });
+  applyFilter();
+})();
+</script>
 <script>
 (() => {
   const root = document.documentElement;

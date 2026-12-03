@@ -194,13 +194,13 @@
   "artifacts": {
     "markdown": {
       "path": ".project-role-match/<date>-Java-后端工程师.md",
-      "sha256": "05624ddf6284e86966d2fefd62ee646cc8c3a82e0bb459ab157de685ea365614",
-      "bytes": 23914
+      "sha256": "b8094170e50e7431b1cd7ae31311daaf264746c5de6e47ecca8dc28c60e16b03",
+      "bytes": 24905
     },
     "html": {
       "path": ".project-role-match/<date>-Java-后端工程师.html",
-      "sha256": "1ad9be9de44a544dcbbeeefa344868f53b6c7962e061436b36c1f177999817fc",
-      "bytes": 62187
+      "sha256": "3b8de4b33f96d6f07c27f144eaf22ec2e785b19a7924e413497e467812564690",
+      "bytes": 70455
     },
     "drill": {
       "path": ".project-role-match/<date>-Java-后端工程师.drill.html",
