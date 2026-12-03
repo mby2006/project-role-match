@@ -71,8 +71,8 @@ node project-role-match/bin/project-role-match.mjs baseline --role java-backend 
 
 - v2 字段校验与交付物装配位于 `report-v2.mjs`，可直接对纯函数执行单测。
 - v2 仅要求主打亮点填写 `pitch`、`scripts` 和 `scriptRefs`，其他匹配点可省略。`scripts` 与 `scriptRefs` 成对提供。`candidate.rounds` 已移除。
-- v2 证据引用在编报阶段解析为带类型的引用，JD 只接受源码证据，渲染器直接读取解析结果。**每条 `evidence[]` 必须声明 `layer`（entry/implementation/integration/runtime）**，`buildReport` 透传、`validateV2Input` 校验；`verified` 要求引用里同时有 implementation 与 integration/runtime，`partial` 只要 implementation，入口行单独存在时最多 `unverified`。示例 `examples/booking` 因此补了 `server.mjs`（路由挂载），JD-02 降为 `partial`。
-- v2 每段讲稿须提供 `scriptRefs` 供报告展示「依据」，第一人称贡献表述须引用 `contribution`。简历 bullet 的 `text`、`result` 和讲稿正文命中 `candidate.avoid`，或源码层 bullet 填写 `result`，均会在前置校验中报错。**层标签必须有证据**：`source` 至少一条源码引用，`user-confirmed` 至少一条 contribution/metric；**量化数字**在 `text`、`result`、讲稿正文中出现即要求 metrics 引用（`quantifiedAfterUnit`/`quantifiedBeforeUnit` 两份白名单，刻意不含分钟/秒，避免误伤「3 分钟」）；`firstPersonClaim` 覆盖 参与/优化/完成/维护/协助 等 40 余个动词。`apply` 另要求至少一个 highlight 挂在 verified/partial 的 must 项上。
+- v2 证据引用在编报阶段解析为带类型的引用，JD 只接受源码证据，渲染器直接读取解析结果。**每条 `evidence[]` 必须声明 `layer`（entry/implementation/integration/runtime）**，`buildReport` 透传、`validateV2Input` 校验；主 JD、目标 JD 和知识地图按同一规则校验：实现加接入或运行对应 `verified`，只有实现对应 `partial`，缺实现对应 `unverified`。同一 `path:startLine` 的层级与摘录范围须一致。示例 `examples/booking` 因此补了 `server.mjs`（路由挂载），JD-02 降为 `partial`。
+- 讲稿的数字和个人贡献分别须在 `scriptRefs` 引用指标和贡献条目。源码层 bullet 的正文只描述源码行为，须有源码引用，`result` 须省略。`user-confirmed` 的个人贡献须引用 `contribution`，量化成果须引用 `metrics`。`apply` 总是要求至少一条 `verified` 或 `partial` 的 `must` 项。亮点可为空，填写时至少一条须关联此类必备项。
 - v2 的「求职交付物」开头是「简历项目经历（可直接复制）」：可选的 `project` 对象提供项目名/角色/时间/技术栈/仓库，渲染为干净 bullet；指标来源、口径、用户确认原话和证据 id 收在折叠的「核查版」里，HTML 用 `data-copy` + `navigator.clipboard` 一键复制（`file://` 下回退 `execCommand`）。
 - 下钻按 match 首次出现展开：每条要求的证据块只列自己的 `evidenceRefs`，其余进「该亮点的其他证据」；后续要求写「详见 JD-01」并附本条引用。
 - `schemaVersion` 不进 `quality`、不进回执、不进 stdout；回执 schema 恒为 `project-role-match.receipt/1`。`buildReceipt` 不感知版本。
@@ -87,7 +87,7 @@ node project-role-match/bin/project-role-match.mjs baseline --role java-backend 
 - `=2` 的匹配度由 `jd.items[].level`（verified/partial/unverified/not-implemented）经固定映射表回填 `status`，模型不得手填；手填与映射不一致会报错。未证实/明确未实现的要求并入待核实。
 - `--quality standard`（默认）把结构问题记为 warnings；`--quality strict` 直接阻止写入。新报告、示例和 golden 一律使用 strict。
 - 门禁包括：category + analysis 完整、每个匹配点至少 3 道追问、分类覆盖（`coverage` 声明或 `min(3, 匹配点数)` 个不同领域）、标题唯一。追问超过 5 道只提示。
-- v2 追加 `jd-evidence`、`deliverables`、`resume` 和 `practice`。每条岗位要求须有结论（`verified`/`partial` 须有源码证据且层级自洽，`unverified`/`not-implemented` 须有源码证据或 `note`），每条主打亮点须有至少 2 处不同位置的源码证据。这几项在 standard 下记警告，在 strict 下报错。缺少简历 bullet 或追问树在 standard 下警告、strict 下报错。`practice` 在完整版检查主问题 `whenUnknown`（strict 报错）、知识地图五类覆盖（strict 报错）、追问层数/讲稿时长/是否填知识地图（仅警告）。
+- v2 追加 `jd-evidence`、`deliverables`、`resume` 和 `practice`。主 JD 与目标 JD 的每条要求均计入回执 `jd-evidence` 门禁。`unverified`/`not-implemented` 须有源码证据或 `note`，每条主打亮点须有至少 2 处不同位置的源码证据。这几项在 standard 下记警告，在 strict 下报错。缺少简历 bullet 或追问树在 standard 下警告、strict 下报错。`practice` 在完整版检查主问题 `whenUnknown`（strict 报错）、知识地图五类覆盖（strict 报错）、追问层数/讲稿时长/是否填知识地图（仅警告）。
 - 回执 schema 为 `project-role-match.receipt/1`。v1 记录四道 gate（citations/structure/questions/coverage），v2 按阶段追加 jd-evidence/deliverables/resume/practice。两代回执均记录错误/警告、统计摘要和产物 SHA-256；v2 另存 `jd`/`coverage`/`highlights`/`project` 快照供 `compare` 使用。
 - `verify` 要求回执记录的产物路径及其真实文件均位于项目根目录的 `.project-role-match/` 下。指定 `--check-sources` 时，`verify` 与初检共用源码路径和普通文件检查，并用摘录哈希识别失效引用。`--fail-on-stale` 会让失效引用返回退出码 1。
 - HTML 是单文件、零外部请求，内联 CSS/JS，支持深浅色和折叠问答；所有报告内容都做 HTML 转义。

@@ -1191,6 +1191,66 @@ test("--include-excerpts embeds validated source lines", async (t) => {
   assert.match(html, /<pre><code> {2}router\.post\(&quot;\/bookings&quot;/);
 });
 
+test("v2 prohibits giving one verified citation conflicting layers or line ranges", async (t) => {
+  const folder = await workspace(t);
+  const root = join(folder, "project");
+  await copyV2Project(root);
+  for (const field of ["layer", "excerpt"]) {
+    const manifest = await draftV2(folder, (report) => {
+      const original = report.matches[0].evidence[1];
+      const copy = { ...original };
+      if (field === "layer") copy.layer = "runtime";
+      else copy.excerpt = original.excerpt.split("\n")[0];
+      report.matches[0].evidence.push(copy);
+      report.jd.items[0].evidenceRefs = ["bookings.mjs:3"];
+    });
+    await assert.rejects(invoke("write", root, manifest, cli, ["--quality", "strict", "--stage", "card", "--json-errors"]), (error) => {
+      const payload = JSON.parse(error.stderr);
+      assert.equal(payload.code, "V2_INPUT");
+      assert.equal(payload.field, `matches[0].evidence[5].${field}`);
+      assert.ok(payload.message.includes(`matches[0].evidence[1].${field}`));
+      return true;
+    });
+  }
+  await assert.rejects(stat(join(root, ".project-role-match")), { code: "ENOENT" });
+});
+
+test("target JD gap notes are included in standard and strict receipt gate decisions", async (t) => {
+  const folder = await workspace(t);
+  const root = join(folder, "project");
+  await copyV2Project(root);
+  const manifest = await draftV2(folder, (report) => {
+    delete report.targets[0].items[1].note;
+    delete report.targets[1].items[0].note;
+  });
+  const expected = [
+    ["targets[0].items[1]", "unverified"],
+    ["targets[1].items[0]", "not-implemented"],
+  ];
+  await assert.rejects(invoke("write", root, manifest, cli, ["--quality", "strict", "--stage", "card"]), (error) => {
+    assert.match(error.stderr, /Quality gate failed \(strict\)/);
+    for (const [field, level] of expected) {
+      assert.ok(error.stderr.includes(field));
+      assert.ok(error.stderr.includes(`(${level}) has neither a source reference nor a gap note`));
+    }
+    return true;
+  });
+  await assert.rejects(stat(join(root, ".project-role-match")), { code: "ENOENT" });
+
+  const written = JSON.parse((await invoke("write", root, manifest, cli, ["--quality", "standard", "--stage", "card"])).stdout);
+  const receipt = JSON.parse(await readFile(written.receiptPath, "utf8"));
+  const gate = receipt.quality.gates.find(({ id }) => id === "jd-evidence");
+  assert.deepEqual(gate, written.quality.gates.find(({ id }) => id === "jd-evidence"));
+  assert.deepEqual([gate.status, gate.checked, gate.total], ["warn", 5, 7]);
+  assert.equal(gate.issues.length, 2);
+  for (const [[field, level], issue] of expected.map((entry, i) => [entry, gate.issues[i]])) {
+    assert.equal(issue.severity, "warning");
+    assert.ok(issue.message.startsWith(field));
+    assert.ok(issue.message.includes(`(${level})`));
+  }
+  assert.equal(JSON.parse((await verifyCommand(root, written.receiptPath)).stdout).ok, true);
+});
+
 test("apply is rejected when no headline highlight is backed by an evidenced must-have", async (t) => {
   const folder = await workspace(t);
   const root = join(folder, "project");
@@ -1294,7 +1354,7 @@ test("schemaVersion 2 keeps version out of stdout and receipt", async (t) => {
   ]);
   assert.deepEqual(
     receipt.quality.gates.slice(4).map(({ status, checked, total }) => [status, checked, total]),
-    [["pass", 3, 3], ["pass", 1, 1], ["pass", 2, 2], ["pass", 3, 3]],
+    [["pass", 7, 7], ["pass", 1, 1], ["pass", 2, 2], ["pass", 3, 3]],
   );
 });
 
@@ -1341,7 +1401,7 @@ test("schemaVersion 2 requires a gap note for unverified items without evidence"
   assert.equal(quality.ok, true);
   assert.match(quality.warnings.join("\n"), /gap note/);
   const gate = quality.gates.find(({ id }) => id === "jd-evidence");
-  assert.deepEqual([gate.status, gate.checked, gate.total], ["warn", 2, 3]);
+  assert.deepEqual([gate.status, gate.checked, gate.total], ["warn", 6, 7]);
 });
 
 test("schemaVersion 2 blocks missing bullets or followups under strict and warns under standard", async (t) => {

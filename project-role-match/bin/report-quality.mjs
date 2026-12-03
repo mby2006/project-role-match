@@ -136,14 +136,20 @@ export function evaluateReportQuality({ input, report, coverage, profile, schema
 
   const qualityGates = requiresInterview ? [gates.structure, gates.questions, gates.coverage] : [gates.structure];
   if (schemaVersion === "2") {
+    const requirements = v2.jdItems.map((item) => ({ item, label: `jd item ${item.id}` }));
+    for (const [targetIndex, target] of (v2.targets ?? []).entries()) {
+      for (const [itemIndex, item] of target.items.entries()) {
+        requirements.push({ item, label: `targets[${targetIndex}].items[${itemIndex}] (${item.id})` });
+      }
+    }
     const jdEvidence = {
       id: "jd-evidence",
       status: "pass",
       checked: 0,
-      total: v2.jdItems.length,
+      total: requirements.length,
       issues: [],
     };
-    for (const { id, level, refs, note } of v2.jdItems) {
+    for (const { item: { level, refs, note }, label } of requirements) {
       const requiresSource = level === "verified" || level === "partial";
       if (refs?.length || (!requiresSource && note?.trim())) {
         jdEvidence.checked += 1;
@@ -151,7 +157,7 @@ export function evaluateReportQuality({ input, report, coverage, profile, schema
         const fix = requiresSource
           ? "has no source reference; add source evidence"
           : "has neither a source reference nor a gap note; add evidence or explain the gap in note";
-        record(jdEvidence, severity, `jd item ${id} (${level}) ${fix} (jd-evidence)`);
+        record(jdEvidence, severity, `${label} (${level}) ${fix} (jd-evidence)`);
       }
     }
 

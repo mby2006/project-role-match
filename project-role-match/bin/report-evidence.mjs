@@ -33,16 +33,28 @@ export function formatBriefEvidence(evidence = []) {
 
 export function buildEvidenceIndex(matches) {
   const index = new Map();
-  for (const { title, evidence } of matches) {
-    for (const citation of evidence) {
+  for (const [matchIndex, { title, evidence }] of matches.entries()) {
+    for (const [citationIndex, citation] of evidence.entries()) {
       const id = evidenceId(citation);
-      if (!index.has(id)) index.set(id, { id, citations: [], matchTitles: new Set() });
+      const field = `matches[${matchIndex}].evidence[${citationIndex}]`;
       const entry = index.get(id);
-      entry.citations.push(citation);
+      if (!entry) {
+        index.set(id, { citations: [citation], matchTitles: new Set([title]), field });
+        continue;
+      }
+      const [first] = entry.citations;
+      if (citation.layer !== first.layer) {
+        throw new EvidenceRefError(`${field}.layer conflicts with ${entry.field}.layer for source evidence ID ${JSON.stringify(id)}; use the same layer for the same citation.`);
+      }
+      if (citation.endLine !== first.endLine || citation.excerpt !== first.excerpt) {
+        throw new EvidenceRefError(`${field}.excerpt conflicts with ${entry.field}.excerpt for source evidence ID ${JSON.stringify(id)}; use the same line range and excerpt for the same citation.`);
+      }
       entry.matchTitles.add(title);
     }
   }
-  for (const entry of index.values()) entry.matchTitles = [...entry.matchTitles];
+  for (const [id, { citations, matchTitles }] of index) {
+    index.set(id, { id, citations, matchTitles: [...matchTitles] });
+  }
   return index;
 }
 

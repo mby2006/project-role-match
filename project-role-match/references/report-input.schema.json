@@ -11,7 +11,10 @@
     "index": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
     "source": { "enum": ["user-provided", "role-baseline"] },
     "priority": { "enum": ["must", "plus"] },
-    "level": { "enum": ["verified", "partial", "unverified", "not-implemented"] },
+    "level": {
+      "description": "CLI 根据引用层级校验前三档。实现加接入或运行是 verified，只有实现是 partial，缺实现是 unverified。not-implemented 由明确的引用或说明支撑。",
+      "enum": ["verified", "partial", "unverified", "not-implemented"]
+    },
     "file": { "type": "string", "pattern": "^(?!/)(?!.*(?:^|/)\\.{1,2}(?:/|$))[^\\\\:\\u0000-\\u001f]+$" },
     "citation": {
       "type": "object",
@@ -193,7 +196,10 @@
       "type": "object",
       "required": ["type", "summary", "nextStep"],
       "properties": {
-        "type": { "enum": ["apply", "improve", "switch"] },
+        "type": {
+          "description": "apply 至少需要一条 verified 或 partial 的必备项。填写亮点时至少有一个亮点与这样的必备项关联。",
+          "enum": ["apply", "improve", "switch"]
+        },
         "summary": { "$ref": "#/$defs/line" },
         "nextStep": { "$ref": "#/$defs/text" },
         "horizon": { "$ref": "#/$defs/line" }

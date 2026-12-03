@@ -102,6 +102,29 @@ const invalidInputs = [
     error: /no must-have JD item is verified or partial/,
   },
   {
+    name: "an apply action on a JD with only optional requirements and no highlights",
+    mutate: (input) => {
+      for (const item of input.jd.items) item.priority = "plus";
+      input.decision.highlights = [];
+    },
+    error: /no must-have JD item is verified or partial/,
+  },
+  {
+    name: "a main JD item marked partial despite citing implementation and integration",
+    mutate: (input) => { input.jd.items[0].level = "partial"; },
+    error: /jd\.items\[0\]\.level is "partial" but its evidenceRefs support "verified"/,
+  },
+  {
+    name: "a knowledge topic marked unverified despite citing implementation",
+    mutate: (input) => { input.knowledgeMap[0].level = "unverified"; },
+    error: /knowledgeMap\[0\]\.level is "unverified" but its evidenceRefs support "partial"/,
+  },
+  {
+    name: "a target JD requirement marked unverified despite citing implementation and integration",
+    mutate: (input) => { input.targets[0].items[0].level = "unverified"; },
+    error: /targets\[0\]\.items\[0\]\.level is "unverified" but its evidenceRefs support "verified"/,
+  },
+  {
     name: "a missing decision action",
     mutate: (input) => { delete input.decision.action; },
     error: /decision\.action is required/,
@@ -137,9 +160,48 @@ const invalidInputs = [
     error: /matches\[0\]\.resumeBullets\[1\]\.layer is "user-confirmed" but evidenceRefs contains no candidate\.contribution/,
   },
   {
-    name: "a behavior bullet that smuggles in a quantified number",
-    mutate: (input) => { input.matches[0].resumeBullets[0].text = "用组合唯一约束处理重复预约，重复预约从 3 次/日降到 0。"; },
-    error: /matches\[0\]\.resumeBullets\[0\]\.text contains a quantified claim but metricsRefs is empty/,
+    name: "quantified results in a source bullet even with a metric reference",
+    mutate: (input) => {
+      const bullet = input.matches[0].resumeBullets[0];
+      bullet.text = "用组合唯一约束处理重复预约，重复预约从 3 次/日降到 0。";
+      bullet.metricsRefs = ["metric-1"];
+    },
+    error: /matches\[0\]\.resumeBullets\[0\]\.text contains a quantified claim but layer is "source"/,
+  },
+  {
+    name: "a user-confirmed bullet claiming duties with a metric as its only candidate evidence",
+    mutate: (input) => {
+      const bullet = input.matches[0].resumeBullets[1];
+      bullet.text = "主要负责预约表唯一约束迁移。";
+      bullet.evidenceRefs = ["metric-1"];
+    },
+    error: /matches\[0\]\.resumeBullets\[1\]\.text uses a first-person contributor claim; add a candidate\.contribution/,
+  },
+  {
+    name: "a personal claim in a bullet result backed by a metric alone",
+    mutate: (input) => {
+      const bullet = input.matches[0].resumeBullets[1];
+      bullet.text = "预约重复率下降了三成。";
+      bullet.result = "我在项目中主要负责优化，预约重复率下降了三成。";
+      bullet.evidenceRefs = ["metric-1"];
+    },
+    error: /matches\[0\]\.resumeBullets\[1\]\.result uses a first-person contributor claim/,
+  },
+  {
+    name: "reused contribution IDs with different quotes",
+    mutate: (input) => {
+      const sources = input.candidate.contribution;
+      sources.push({ ...sources[0], quote: "另一处确认原话" });
+    },
+    error: /candidate\.contribution\[1\]\.id duplicates "contrib-1" first declared at candidate\.contribution\[0\]\.id/,
+  },
+  {
+    name: "reused metric IDs with different measurement methods",
+    mutate: (input) => {
+      const sources = input.candidate.metrics;
+      sources.push({ ...sources[0], measurement: "不同测量口径" });
+    },
+    error: /candidate\.metrics\[1\]\.id duplicates "metric-1" first declared at candidate\.metrics\[0\]\.id/,
   },
   {
     name: "a script that quotes a number without a metric reference",
@@ -393,7 +455,7 @@ test("v2 accepts a non-highlight without pitch, scripts or scriptRefs", () => {
   });
 });
 
-test("v2 accepts an empty highlight list when nothing matches the role", () => {
+test("v2 permits apply with no highlights when a must-have is evidenced", () => {
   const input = structuredClone(example);
   input.decision.highlights = [];
   for (const match of input.matches) {
@@ -404,7 +466,40 @@ test("v2 accepts an empty highlight list when nothing matches the role", () => {
     delete match.followups;
   }
   const validated = validateV2Input(input, report);
+  assert.equal(validated.decision.action.type, "apply");
   assert.deepEqual(validated.decision.highlights, []);
+});
+
+test("v2 requires a metric for full-width, Chinese and mixed-case quantitative claims", () => {
+  for (const phrase of ["重复率下降３０％", "重复率降低三成", "每秒三百次", "达到 Qps 1200", "延迟降到三秒", "错误率降到百分之三"]) {
+    const input = structuredClone(example);
+    const match = input.matches[0];
+    match.scripts["1min"] = phrase;
+    assert.throws(() => validateV2Input(input, report), /scripts\.1min mentions a quantified result/);
+    match.scriptRefs["1min"].push("metric-1");
+    assert.doesNotThrow(() => validateV2Input(input, report));
+  }
+});
+
+test("v2 allows script durations and unitless numbers without a metric", () => {
+  const input = structuredClone(example);
+  input.matches[0].scripts["1min"] = `将内容缩短到 3 分钟讲稿。保留三分钟练习，记录编号 ${"7".repeat(30000)}。`;
+  assert.doesNotThrow(() => validateV2Input(input, report));
+});
+
+test("v2 uses metrics for quantities and contribution records for personal duties", () => {
+  const input = structuredClone(example);
+  const match = input.matches[0];
+  const result = match.resumeBullets[1];
+  result.text = "重复预约次数下降三成。";
+  result.evidenceRefs = ["metric-1"];
+  assert.doesNotThrow(() => validateV2Input(input, report));
+
+  match.scripts["1min"] = "我主要负责预约接口。";
+  match.scriptRefs["1min"].push("metric-1");
+  assert.throws(() => validateV2Input(input, report), /scripts\.1min uses a first-person contributor claim/);
+  match.scriptRefs["1min"].push("contrib-1");
+  assert.doesNotThrow(() => validateV2Input(input, report));
 });
 
 test("v2 keeps typed script references from the complete example in render data", () => {

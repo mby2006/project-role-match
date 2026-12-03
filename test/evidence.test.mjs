@@ -11,14 +11,14 @@ test("evidence ids use the source path and starting line", () => {
   assert.equal(evidenceId(citation), sourceId);
 });
 
-test("evidence index keeps all citations and unique match titles in report order", () => {
+test("evidence index folds identical citations and keeps all their match titles in report order", () => {
   const index = buildEvidenceIndex([
     { title: "First", evidence: [citation, citation] },
-    { title: "Second", evidence: [citation] },
+    { title: "Second", evidence: [{ ...citation }] },
   ]);
   assert.deepEqual(index.get(sourceId), {
     id: sourceId,
-    citations: [citation, citation, citation],
+    citations: [citation],
     matchTitles: ["First", "Second"],
   });
 });

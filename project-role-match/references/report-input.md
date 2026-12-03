@@ -92,7 +92,7 @@
   - `id`：唯一标识，如 `JD-01`。
   - `text`：要求原文，单行。
   - `priority`：`"must"`（必备）或 `"plus"`（加分）。
-  - `level`：`"verified"`｜`"partial"`｜`"unverified"`｜`"not-implemented"` —— 证据覆盖层级，由模型依据源码判定。**模型不填 `status`；脚本按下方映射表回填 `status`。** 若输入自带 `status` 且与映射结果不一致，报错。**层级与 `evidence[].layer` 必须自洽，脚本会确定性校验**：`verified` 要求引用里至少有一条 `implementation`，且至少有一条 `integration` 或 `runtime`（实现读到了，并且接进去了或跑过）；`partial` 只要求至少一条 `implementation`；只引入口（`entry`）的要求最多写 `unverified`。写错会直接报错并指出 `jd.items[i].level`。
+  - `level`：`verified` 对应实现加接入或运行，`partial` 对应有实现且缺少接入和运行，`unverified` 对应缺少实现。CLI 按实际引用推导这三档，并要求输入值一致。`not-implemented` 单独判断，用证据或说明支撑结论。`status` 由脚本回填，输入附带的值须与映射一致。
   - `evidenceRefs`：只接受 `matches[].evidence[]` 中的源码证据 ID，格式为 `path:startLine`。ID 由脚本根据引用的路径和起始行号生成，模型应按该规则引用已有证据，不得自造 ID。`verified` 和 `partial` 至少需要一条；`unverified` 和 `not-implemented` 可留空，但留空时须在 `note` 写明缺口（strict 门禁会检查）。
   - `note`：可选说明；`unverified` / `not-implemented` 且 `evidenceRefs` 为空时须填写缺口说明。
   - `keywords`：非空单行字符串数组。写简历时为每条必备要求提取实际 JD 关键词。每个词应至少出现在一条可复制的 bullet 正文中，不同词可以落在不同条目。历史输入可省略，回执会标记未配置。
@@ -105,6 +105,7 @@
 - `level`：`"campus"`（校招）｜`"experienced"`（社招）｜`"unknown"`。决定讲稿与 bullet 的侧重点（校招讲思路与学习、社招讲问题与取舍），并作为「候选人定位」显示在决策卡；填 `unknown` 时用中性表述。
 - `contribution`：数组，用户口述经转录并确认的个人贡献。每项 `{ "id": "contrib-1", "text": "我编写了唯一约束迁移脚本", "quote": "原话", "source": "chat"|"uploaded-doc" }`。`source` 为 `chat` 时须带 `quote`。报告在引用该条目的 bullet 下显示原话和来源类型，上传文档无原话时显示 `text`。
 - `metrics`：数组，量化事实。每项 `{ "id": "metric-1", "label": "QPS", "value": "1200", "source": "自报"|"<可定位记录>", "measurement": "场景/口径/基准" }`。`source` 与 `measurement` 必填。报告在引用该指标的 bullet 下显示 `label`、`value`、`source` 和 `measurement`。
+- `contribution` 和 `metrics` 的 ID 各自唯一，重复时报出首次与重复声明的字段路径。
 - `avoid`：数组，不想讲的内容。每项填写 `{ "text": "未上线的支付模块" }`。可保留已有的 `id`，省略时按顺序生成。`avoid` 只作裁剪约束，不作事实来源。`text` 请写具体短语（建议 2 字以上），过短或过于通用的词会命中正常表述。
 
 **`project`**（可选，简历项目经历的项目信息）：
@@ -130,7 +131,7 @@ Agent 从项目清单和 Git remote 读取可核实的项目信息，角色、�
 
 **`targets`**（多 JD 对比，可选，最多 4 个）：
 
-每个目标 `{ id, label, source, verdict?, items[] }`，`source` 为 `"user-provided"` 或 `"role-baseline"`。`items` 与 `jd.items` 结构相同（`id`/`text`/`priority`/`level`/`evidenceRefs`/`note`），**共用同一份证据索引**，所以层级规则完全一致：`verified` 需实现 + 接入/运行，`partial` 需实现，只引入口最多 `unverified`。`status` 同样不许手填。`verdict` 选填，缺省时报告按必备项缺口自动生成结论。当前 `jd` 会作为「本次基准」一起进对比表。
+每个目标为 `{ id, label, source, verdict?, items[] }`，`source` 为 `"user-provided"` 或 `"role-baseline"`。`items` 使用与主 JD 相同的证据索引、档位规则和 `jd-evidence` 门禁。`verdict` 选填，缺省时按必备项缺口生成结论。当前 `jd` 作为「本次基准」进入对比表。
 
 **`portfolio`**（多项目 portfolio，可选）：
 
@@ -142,7 +143,7 @@ Agent 从项目清单和 Git remote 读取可核实的项目信息，角色、�
 
 - `topic`：主题名，单行、不重复，如「组合唯一约束与索引」。
 - `category`：`"index"`（索引）｜`"transaction"`（事务隔离）｜`"lock"`（锁）｜`"cache"`（缓存）｜`"mq"`（MQ）｜`"concurrency"`｜`"api"`｜`"other"`。**前五类是核心主题**，提供 `knowledgeMap` 时每类都要么有主题、要么在 `gaps` 里出现对应中文名（「索引」「事务隔离」「锁」「缓存」「MQ」），否则 strict 下 `practice` 门禁报错。
-- `level`：本项目对该主题的证据深度，规则与 JD 条目一致（`verified` 需实现 + 接入/运行，`partial` 需实现）。**`level` 说的是「本项目有没有证据」，不是知识点难不难**：项目没做过缓存就写 `unverified`。
+- `level`：本项目对该主题的证据深度，前三档按 JD 条目的相同规则推导。项目缺少缓存实现证据时写 `unverified`。
 - `evidenceRefs`：源码证据 ID；`unverified` / `not-implemented` 且没有引用时必须写 `note` 说明项目缺什么。
 - `projectHook`：单行，这个主题在项目里的落点（没做过就写「本项目没有缓存层」）。
 - `points`：1–8 条要点，每条单行。
@@ -157,7 +158,7 @@ Agent 从项目清单和 Git remote 读取可核实的项目信息，角色、�
   - `summary`：一句话判断，如「现在可以投，但别把高并发当卖点」。
   - `nextStep`：具体下一步动作，必填。不要写「继续努力」这类无法执行的话。
   - `horizon`（可选）：大概需要多久，如「1 天」「2 周」。
-  - **一致性校验**：`type` 为 `apply` 时，至少一条 `must` 要求的 `level` 必须是 `verified` 或 `partial`，否则直接报错——不能一边说能投，一边没有任何必备项被证实。**且主打亮点必须挂在这样的必备项上**：`decision.highlights` 非空时，至少要有一个亮点出现在某条 `verified`/`partial` 的 `must` 项 `evidenceRefs` 所指向的匹配点里，否则报错。不然学生可以用一条次要必备项撑「可以投」，主推的却是加分项。
+  - **一致性校验**。`apply` 总是要求至少一条 `verified` 或 `partial` 的 `must` 项。`decision.highlights` 可为空。填写亮点时，至少一个亮点必须出现在此类必备项的 `evidenceRefs` 所关联的匹配点里。
 - `conclusion`：匹配结论字符串。
 - `highlights`：0–3 个主打亮点，每个必须是某个 `matches[].title`，且不得重复。不足 3 个写实际数量，禁止虚构；**项目与岗位完全对不上时可传空数组**，此时报告不生成求职交付物章节，匹配结论与缺口语义由 `conclusion`、`jd.items[]`、`gaps` 承担。
 - `pitch`：一句话介绍。
@@ -168,6 +169,7 @@ Agent 从项目清单和 Git remote 读取可核实的项目信息，角色、�
 `decision.highlights` 中的匹配点必填 `pitch`、`scripts` 和 `scriptRefs`。其他匹配点可省略这三个字段，`scripts` 与 `scriptRefs` 须同时提供或同时省略。
 
 - `evidence[]` 每项新增 `id`（稳定引用标识，格式 `path:startLine`，由脚本确定性生成，模型无需填写）和 **`layer`（必填）**：`"entry"`（路由注册、导出函数、CLI 命令、事件处理器）、`"implementation"`（关键分支、数据读写、错误处理、DDL）、`"integration"`（启动注册、路由挂载、迁移、环境配置）、`"runtime"`（测试、基准记录、日志、部署配置）。层级决定岗位要求能写到哪一档匹配度，报告会在每条引用后标出层级。
+- 同一个 `path:startLine` 可以在多个匹配点复用。证据索引会合并相同记录并保留所有关联匹配点。层级、范围或摘录冲突时会报出两处定义的位置。
 - `pitch`：一句话介绍（用于决策卡下钻）。
 - `scripts`：`{ "1min": "...", "3min": "...", "5min": "..." }` 三个键必填，分时长讲稿。**讲稿正文里的量化数字同样要挂指标**：某档讲稿出现百分比、QPS、次数等量化表述时，该档 `scriptRefs` 必须至少有一条 `candidate.metrics[]` 引用，否则报错。**`5min` 还可以写成对象**：`{ "opening": "...", "implementation": "...", "tradeoffs": "...", "limits": "...", "verification": "..." }`（开场/实现/取舍/边界/验证），至少一段、每段非空，其他键名会报错。分段只影响渲染，`scriptRefs.5min` 仍是一组引用；`trigger` 可落在任意一段。
 - `scriptRefs`：对象，键必须恰好为 `1min`、`3min`、`5min`。每个键对应至少含一条引用的字符串数组，可引用源码证据 ID（`path:startLine`）、`candidate.contribution[].id`（`contrib-*`）或 `candidate.metrics[].id`（`metric-*`）。讲稿中出现「我负责」「团队实现」等贡献表述时，该段必须引用至少一条 `contribution`。Markdown 和 HTML 均在讲稿正文后展示「依据」。
@@ -176,9 +178,9 @@ Agent 从项目清单和 Git remote 读取可核实的项目信息，角色、�
   - `layer`：`"source"`（源码可证）或 `"user-confirmed"`（用户确认）。`source` 的 `evidenceRefs` 至少要有一条源码引用；`user-confirmed` 至少要有一条 `candidate.contribution[]` 或 `candidate.metrics[]` id。缺了直接报错——「源码可证」不能空口说，「用户确认」不能没有你确认过的那条。
   - `evidenceRefs`：字符串数组，可引用源码证据 ID（`path:startLine`）、`candidate.contribution[].id` 或 `candidate.metrics[].id`。
   - `kind`：`"result"`（成果型）或 `"behavior"`（行为型）。`kind=result` 时 `result` 必填。
-  - `result`：可选，量化结果文本；出现量化数字时必须在此，并配 `metricsRefs` 指向 `candidate.metrics[]` 条目 id。**`text` 里同样不能藏数字**：`text` 或 `result` 出现百分比、`QPS 1200`、`3 次/日` 这类量化表述时，必须配非空的 `metricsRefs`，否则报错（`kind=behavior` 也一样）。
+  - `result`：可选，填写量化结果。`user-confirmed` 条目的 `text` 或 `result` 出现量化表述时，`metricsRefs` 必须引用已有的 `candidate.metrics[]`。全角数字、大小写混合的 `Qps` 和「三成」等中文比例按同一规则检查。讲稿时长或无单位编号可直接填写。
   - `metricsRefs`：可选字符串数组。
-  - `layer=source` 时，`text` 禁止使用第一人称贡献表述（`我/本人/我们/团队` + 参与、设计、实现、编写、负责、开发、主导、搭建、优化、完成、维护、协助、重构、改造、部署、上线、迁移、接入等动词），`result` 必须省略。`kind=result` 时须使用 `layer=user-confirmed`，并在 `metricsRefs` 中引用已有指标。
+  - `layer=source` 时，`text` 只描述源码行为，量化成果及个人贡献须使用 `user-confirmed`，`result` 须省略。`user-confirmed` 的 `text` 或 `result` 声明个人职责时，`evidenceRefs` 须含 `candidate.contribution[]` 的 ID。`kind=result` 须使用 `user-confirmed`，并在 `metricsRefs` 中引用已有指标。
 - `followups`：数组（追问树），每项 `{ "parentIndex": 0, "question": "...", "answer": "...", "whenUnknown": "不会时怎么答" }`，`parentIndex` 落在 `questions` 下标范围内。
   - **支持 2–3 层**：再给 `parentFollowup`（整数，指向同一数组里**更早**的一条追问），这条追问就挂在它下面，承接文案换成上一条追问。层级最多三层（主问题 → 追问 → 追问的追问 → 第三层追问），第四层直接报错；`parentFollowup` 必须小于自身下标，指向自己或后面的条目会报错。子追问继承祖先的 `parentIndex`，所以讲稿打断点、速查卡分组都不用改。渲染时按父子顺序展开并标 `L2`/`L3`，输入数组顺序不必是树顺序。
   - `trigger`（可选）：讲稿里会引出这个追问的原句片段，必须**逐字出现在某一档 `scripts` 中**（校验会核对，不在讲稿里直接报错）。填了之后，报告在讲稿该处标〔追问N〕、在该档讲稿下列出「可能被追问」清单，追问树里也会标出对应打断点。建议取不含 `**`、反引号等格式标记的连续句子，便于精确定位。
@@ -303,7 +305,7 @@ Agent 从项目清单和 Git remote 读取可核实的项目信息，角色、�
 
 schemaVersion 2 按报告阶段启用额外门禁。
 
-- `jd-evidence` 要求每条岗位要求有结论。`verified` / `partial` 须有至少一条源码引用，且引用层级要支撑该结论（`verified` = 实现 + 接入或运行，`partial` = 实现），由前置校验保证，不满足直接报错、不进入门禁。`unverified` / `not-implemented` 须有至少一条源码引用或非空的 `note`，两者均缺失时 standard 给警告，strict 报错。`checked` 是有结论的岗位要求数，`total` 是岗位要求总数。
+- `jd-evidence` 覆盖主 JD 与所有目标 JD。前三档与实际引用层级不符时，前置校验直接报错。`unverified` 和 `not-implemented` 须有至少一条源码引用或非空的 `note`。两者均缺失时，standard 记录警告，strict 拒绝写入。目标 JD 的问题带 `targets[i].items[j]` 路径。回执中的 `checked` 和 `total` 均包含主 JD 和目标 JD。
 - `deliverables` 只检查 `decision.highlights` 中的主打亮点。每条亮点须有至少 2 处不同位置的源码引用，按 `path:startLine` 去重。证据不足时 standard 给警告，strict 报错。缺少简历 bullet 或追问树时，standard 给警告、strict 报错。`checked` 只统计证据数量达标的亮点，`total` 是主打亮点总数。
 - `resume` 在有主打亮点的完整版启用。长度建议 20–80 字，按 Unicode 码点计数，空白不计。超出范围或以「负责」「参与」「使用」开头时提示改写。关键词匹配忽略大小写、全半角和连续空白，英语词按词边界匹配。只统计复制块中的 bullet 正文，元数据、核查版和非主打亮点的 bullet 不计。已证实或部分证实的必备项缺词时，standard 提示、strict 拦截。未配置关键词或缺少项目证据的未覆盖项在两种模式下均提示。
 - `practice` 在完整版启用，管练面试的四件事：主打亮点的主问题缺 `whenUnknown`（strict 报错，其他匹配点只警告）；`knowledgeMap` 缺索引/事务隔离/锁/缓存/MQ 任一类且没在 `gaps` 写明（strict 报错）；追问树只有一层、讲稿预计时长超出目标 20%、完全没填 `knowledgeMap`（只警告）。`checked` 是有兜底说法的主问题数，`total` 是主问题总数；另附 `whenUnknown`、`followupDepth`、`knowledge` 三个明细。

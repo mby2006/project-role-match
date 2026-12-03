@@ -151,7 +151,7 @@ node project-role-match/bin/project-role-match.mjs write --root examples/booking
 
 `jd.items[]`、`candidate` 三项和交付物字段在门禁与写文件前进行**输入校验**。缺少必填字段时以非零退出码报错并指出字段。`decision.highlights` 中的匹配点必填 `pitch`、`scripts` 和 `scriptRefs`，其他匹配点可省略这三个字段。`scripts` 与 `scriptRefs` 须同时提供或同时省略。`schemaVersion` 本身不写入回执或 `quality`。
 
-**结构约束**要求量化数字挂在带来源与口径的指标条目上，第一人称贡献来自你确认过的条目，匹配度由证据等级四档自动推导（模型不能自填 `status`）。**每条源码引用必须声明证据层级**（`entry` 入口 / `implementation` 实现 / `integration` 接入 / `runtime` 运行），脚本按层级确定性判定匹配度：`verified` 要求引用里同时有实现和接入或运行证据，`partial` 只要实现，**只读到路由注册或接口定义一行的「已证实」会被直接拒绝**——这是这份报告和普通 AI 报告的分界线。**行动建议**（`decision.action`）是必填项，必须在「现在投 / 先补再投 / 换方向」里选一个并给出可执行的下一步；选「现在投」时至少要有一条必备要求已证实或部分证实，**并且至少一个主打亮点要挂在这样的必备项上**，否则输入校验直接报错——不允许结论和证据打架，也不允许拿加分项当主推。**层标签不是形容词**：`source` 的 bullet 至少一条源码引用，`user-confirmed` 的 bullet 至少一条 `contribution`/`metrics` 引用；`text`、`result` 和讲稿正文里出现 `30%`、`QPS 1200` 这类数字时必须挂指标来源，`kind=behavior` 也一样。第一人称判据覆盖「我参与/优化/完成/维护/协助」等，不只看「我设计」。报告在成果型 bullet 下展示量化来源与口径，在引用 `contribution` 的 bullet 下展示原话和来源类型，上传文档无原话时展示确认条目。标为缺口的条目只进「待核实」，不进决策卡或讲稿。未提供真实 JD 时，AI 生成的通用岗位画像会被明确标注来源，并在报告中提示补充 JD 后复核。
+**结构约束**要求量化数字挂在带来源与口径的指标条目上，第一人称贡献来自你确认过的条目，前三档匹配度由引用层级确定，明确未实现须有证据或说明（脚本回填 `status`）。**每条源码引用必须声明证据层级**（`entry` 入口 / `implementation` 实现 / `integration` 接入 / `runtime` 运行），脚本按层级确定性判定匹配度：`verified` 要求引用里同时有实现和接入或运行证据，`partial` 要求有实现且缺少接入、运行证据，**只读到路由注册或接口定义一行的「已证实」会被直接拒绝**——这是这份报告和普通 AI 报告的分界线。**行动建议**（`decision.action`）是必填项，必须在「现在投 / 先补再投 / 换方向」里选一个并给出可执行的下一步；选「现在投」时至少要有一条必备要求已证实或部分证实，**填写亮点时至少一个要挂在这样的必备项上**，否则输入校验直接报错——不允许结论和证据打架，也不允许拿加分项当主推。**层标签不是形容词**：`source` 的 bullet 至少一条源码引用，`user-confirmed` 的 bullet 至少一条 `contribution`/`metrics` 引用；源码层 bullet 只写源码行为，量化成绩放在用户确认层。`user-confirmed` 的 `text`、`result` 和讲稿出现量化表述时须引用指标；「我主要负责」等个人贡献表述须引用 `contribution`。报告在成果型 bullet 下展示量化来源与口径，在引用 `contribution` 的 bullet 下展示原话和来源类型，上传文档无原话时展示确认条目。标为缺口的条目只进「待核实」，不进决策卡或讲稿。未提供真实 JD 时，AI 生成的通用岗位画像会被明确标注来源，并在报告中提示补充 JD 后复核。
 
 `scriptRefs` 必须包含 `1min`、`3min`、`5min` 三个键，每段至少引用一条源码证据、贡献或指标。使用「我负责」等贡献表述时，该段必须引用 `contribution`。Markdown 和 HTML 均会在每段讲稿下展示「依据」。
 
@@ -169,7 +169,7 @@ Markdown 报告的**决策卡置顶**（标题下一行只放项目名与版本�
 
 v2 按阶段启用 `jd-evidence`、`deliverables`、`resume` 和 `practice`。
 
-- 每条岗位要求必须有结论。`verified` / `partial` 须有源码证据，缺失时在输入校验阶段直接报错。`unverified` / `not-implemented` 须有源码证据或非空的 `note`，两者均缺失时 standard 给警告，strict 报错。
+- 主 JD 和所有目标 JD 的要求都计入回执的 `jd-evidence` 门禁。`verified` / `partial` 须有源码证据，缺失时在输入校验阶段直接报错。`unverified` / `not-implemented` 须有源码证据或非空的 `note`，两者均缺失时 standard 给警告，strict 报错。
 - 每条主打亮点须有至少 2 处不同位置的源码证据，按 `path:startLine` 去重。证据不足时 standard 给警告，strict 报错。
 - 主打亮点缺少简历 bullet 或追问树时，standard 给警告允许写入，strict 报错。证据只有 1 处不算达标，strict 会拦下。
 - 有主打亮点的完整版记录 `resume` 门禁。已证实或部分证实的必备项缺少已声明的关键词时，standard 给警告，strict 报错。写作问题、未配置关键词和待补证据的缺词项均给提示。

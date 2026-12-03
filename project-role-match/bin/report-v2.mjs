@@ -39,15 +39,42 @@ const scriptKeys = ["1min", "3min", "5min"];
 // 5 分钟讲稿可按段落组织，便于逐段练；其余两档仍是整段字符串。
 const scriptSegmentKeys = ["opening", "implementation", "tradeoffs", "limits", "verification"];
 // 贡献表述的判定不能只认「我设计」：参与、优化、完成、维护、协助同样是第一人称主张。
-const firstPersonClaim = /(?:我|本人|我们|咱们|团队)(?:参与|参加|设计|做|实现|编写|写|负责|开发|主导|牵头|搭建|优化|完成|维护|协助|帮助|推动|推进|重构|改造|部署|上线|测试|排查|定位|修复|拆分|迁移|接入|封装|抽象|选型|决定|提出|落地|交付|评审|管理|带领|带队|规划|统筹)/;
+const contributionModifiers = String.raw`\s*(?:(?:主要|曾经|曾|独立|亲自|共同|全程|具体|实际|主动|先后|也)\s*)*`;
+const firstPersonClaim = new RegExp(String.raw`(?:我们?|本人|咱们|团队)(?:\s*在[^，。；\n]{1,20}?(?:中|里|期间))?${contributionModifiers}(?:参与|参加|设计|做|实现|编写|写|负责|开发|主导|牵头|搭建|优化|完成|维护|协助|帮助|推动|推进|重构|改造|部署|上线|测试|排查|定位|修复|拆分|迁移|接入|封装|抽象|选型|决定|提出|落地|交付|评审|管理|带领|带队|规划|统筹|担任|承担)`);
+const bulletResponsibility = new RegExp(String.raw`(?:^|[。；;\n])${contributionModifiers}(?:负责|担任|承担|主导|牵头|参与|带领|带队|编写|设计|开发|独立完成)`);
 
-// 量化数字不能只靠「result 字段」兜住：正文里冒出来的 30%、QPS 1200 同样要挂来源。
-// 单位白名单刻意排除「分钟/秒/小时」，避免把「3 分钟讲稿」这类结构描述当成业绩。
-const quantifiedAfterUnit = /\d+(?:[.,]\d+)?\s*(?:%|％|倍|ms|毫秒|QPS|TPS|RPS|qps|tps|rps|MB|GB|KB|条|次|行|人|台|万|千|[kK](?![A-Za-z]))/;
-const quantifiedBeforeUnit = /(?:QPS|TPS|RPS|qps|tps|rps)\s*[:：]?\s*\d+/;
+const numberTokens = /[0-9]+(?:[.,][0-9]+)*|[零〇一二两兩三四五六七八九十百千万萬亿億]+(?:点[零〇一二三四五六七八九]+)?/gu;
+const countUnits = /\s*[条次行人台万千]/y;
+const magnitudeUnits = /\s*(?:%|成(?!功|本|为|败|长|绩|果|员|效|不变)|倍|毫秒|(?:qps|tps|rps|ms|[kmg]b|k)(?![a-z]))/iy;
+const measuredUnits = /\s*(?:条|次|行|人|台|个|(?:秒|分钟|小时)(?!\s*(?:讲稿|自我介绍|回答|口述|演练)))/y;
+const rateSuffix = /\s*(?:[条次行人台个]\s*)?\/\s*(?:日|天|小时|分钟|秒|[sdh]\b)/iy;
+const ratePrefix = /(?:\b(?:qps|tps|rps)|百分之)$/i;
+const measurementPrefix = /(?:每秒|每分钟|每小时|每天|每日|耗时|延迟|用时|吞吐量|增加|提升|提高|增长|缩短|降低|下降|减少|降至|降到|达到|增至|提升到|缩短到)(?:了|至|到|为)?$/;
 
 function hasQuantifiedClaim(text) {
-  return quantifiedAfterUnit.test(text) || quantifiedBeforeUnit.test(text);
+  const normalized = text.normalize("NFKC");
+  for (const { 0: number, index } of normalized.matchAll(numberTokens)) {
+    const end = index + number.length;
+    magnitudeUnits.lastIndex = end;
+    if (magnitudeUnits.test(normalized)) return true;
+    countUnits.lastIndex = end;
+    if (/^[0-9]/.test(number) && countUnits.test(normalized)) return true;
+    rateSuffix.lastIndex = end;
+    if (rateSuffix.test(normalized)) return true;
+
+    // Look behind each complete token once, using bounded context for rate and result labels.
+    let preceding = index;
+    while (preceding > 0 && /\s/.test(normalized[preceding - 1])) preceding -= 1;
+    if (normalized[preceding - 1] === ":") {
+      preceding -= 1;
+      while (preceding > 0 && /\s/.test(normalized[preceding - 1])) preceding -= 1;
+    }
+    const prefix = normalized.slice(Math.max(0, preceding - 16), preceding);
+    if (ratePrefix.test(prefix)) return true;
+    measuredUnits.lastIndex = end;
+    if (measurementPrefix.test(prefix) && measuredUnits.test(normalized)) return true;
+  }
+  return false;
 }
 
 // 字段错误统一带 code 与 field，便于 --json-errors 把定位信息结构化输出。
@@ -61,13 +88,25 @@ function v2Error(message) {
   throw error;
 }
 
-function resolveV2Refs(...args) {
+function validateEvidence(operation, ...args) {
   try {
-    return resolveEvidenceRefs(...args);
+    return operation(...args);
   } catch (error) {
     if (error instanceof EvidenceRefError) v2Error(error.message);
     throw error;
   }
+}
+
+function resolveV2Refs(...args) {
+  return validateEvidence(resolveEvidenceRefs, ...args);
+}
+
+function candidateSourceId(raw, field, prefix, seen) {
+  const id = v2Text(raw?.id, field, { singleLine: true });
+  if (!id.startsWith(prefix)) v2Error(`${field} must start with ${JSON.stringify(prefix)}.`);
+  if (seen.has(id)) v2Error(`${field} duplicates ${JSON.stringify(id)} first declared at ${seen.get(id)}; use a unique id.`);
+  seen.set(id, field);
+  return id;
 }
 
 function v2Text(value, name, { singleLine = false } = {}) {
@@ -187,10 +226,10 @@ function validateV2Input(input, report, { stage = "full", gaps = validateV2Gaps(
     v2Error("candidate is required and must be an object.");
   }
   const cLevel = v2Enum(v2Text(candidate.level, "candidate.level"), v2CandidateLevels, "candidate.level");
+  const seenCandidateIds = new Map();
   const contribution = v2Array(candidate.contribution, "candidate.contribution").map((raw, index) => {
     const field = `candidate.contribution[${index}]`;
-    const id = v2Text(raw?.id, `${field}.id`, { singleLine: true });
-    if (!id.startsWith("contrib-")) v2Error(`${field}.id must start with "contrib-".`);
+    const id = candidateSourceId(raw, `${field}.id`, "contrib-", seenCandidateIds);
     const text = v2Text(raw.text, `${field}.text`);
     const source = v2Enum(v2Text(raw.source, `${field}.source`), new Set(["chat", "uploaded-doc"]), `${field}.source`);
     const quote = source === "chat"
@@ -200,8 +239,7 @@ function validateV2Input(input, report, { stage = "full", gaps = validateV2Gaps(
   });
   const metrics = v2Array(candidate.metrics, "candidate.metrics").map((raw, index) => {
     const field = `candidate.metrics[${index}]`;
-    const id = v2Text(raw?.id, `${field}.id`, { singleLine: true });
-    if (!id.startsWith("metric-")) v2Error(`${field}.id must start with "metric-".`);
+    const id = candidateSourceId(raw, `${field}.id`, "metric-", seenCandidateIds);
     return {
       id,
       label: v2Text(raw.label, `${field}.label`, { singleLine: true }),
@@ -257,7 +295,6 @@ function validateV2Input(input, report, { stage = "full", gaps = validateV2Gaps(
     }
   }
 
-  const sourceIndex = buildEvidenceIndex(report.matches);
   // 证据层级是判断「已证实」的唯一依据，先逐条校验，避免层级缺失时结论无据可依。
   // evidence 本身的必填与引用核对由 buildReport 负责，这里只补 v2 独有的 layer 约束。
   rawMatches.forEach((match, matchIndex) => {
@@ -267,6 +304,7 @@ function validateV2Input(input, report, { stage = "full", gaps = validateV2Gaps(
       v2Enum(v2Text(citation?.layer, field, { singleLine: true }), v2EvidenceLayers, field);
     });
   });
+  const sourceIndex = validateEvidence(buildEvidenceIndex, report.matches);
   const kindsById = new Map();
   for (const { id } of contribution) kindsById.set(id, "contribution");
   for (const { id } of metrics) kindsById.set(id, "metric");
@@ -274,22 +312,26 @@ function validateV2Input(input, report, { stage = "full", gaps = validateV2Gaps(
   const deliverableKinds = new Set(["source", "contribution", "metric"]);
   const jdKinds = new Set(["source"]);
 
-  // 岗位要求、知识地图、岗位适配共用同一套「证据层级能否支撑结论」的判定，避免三处规则漂移。
+  // 主 JD、目标 JD 和知识地图使用同一套匹配度规则。
   const resolveRequirementRefs = (rawRefs, field, level, levelField) => {
     const refs = resolveV2Refs(v2Array(rawRefs ?? [], field), kindsById, sourceIndex, jdKinds, field);
+    // A lack of implementation cannot establish that a feature was explicitly ruled out.
+    if (level === "not-implemented") return refs;
     if ((level === "verified" || level === "partial") && !refs.length) {
       v2Error(`${field} requires at least one source evidence reference for level "${level}".`);
     }
-    const layers = new Set(refs.flatMap((ref) => ref.citations.map((citation) => citation.layer)));
-    // 已证实 / 部分证实都要读到关键实现：只引入口（路由、导出函数、CLI 注册）最多算未证实。
-    if ((level === "verified" || level === "partial") && !layers.has(implementationLayer)) {
+    const layers = new Set(refs.map(({ citations: [citation] }) => citation.layer));
+    const hasImplementation = layers.has(implementationLayer);
+    const hasWiring = wiringLayers.some((layer) => layers.has(layer));
+    const expected = hasImplementation ? (hasWiring ? "verified" : "partial") : "unverified";
+    if (level === expected) return refs;
+    if (!hasImplementation) {
       v2Error(`${levelField} is "${level}" but its evidenceRefs contain no "implementation" layer citation; entry-level evidence (route registration, exported function, CLI command) supports "unverified" at most. Cite the handler, DDL or data-access lines and mark them layer "implementation", or lower the level.`);
     }
-    // 已证实还要求「接进去了」或「跑过」：接入（启动注册、路由挂载、迁移）或运行（测试、基准、部署记录）。
-    if (level === "verified" && !wiringLayers.some((layer) => layers.has(layer))) {
+    if (level === "verified") {
       v2Error(`${levelField} is "verified" but cites no "integration" or "runtime" evidence; "verified" means the implementation is wired in (startup registration, route mounting, migration) or exercised (test, benchmark, run record). Add such a citation or use "partial".`);
     }
-    return { refs, layers };
+    v2Error(`${levelField} is "${level}" but its evidenceRefs support "${expected}"; use the derived level or correct the references.`);
   };
 
   const deliverables = stage === "improve" ? [] : rawMatches.map((match, index) => {
@@ -382,7 +424,7 @@ function validateV2Input(input, report, { stage = "full", gaps = validateV2Gaps(
         (ref, ri) => v2Text(ref, `${bf}.metricsRefs[${ri}]`, { singleLine: true }),
       );
       for (const ref of metricsRefs) {
-        if (!metrics.some((metric) => metric.id === ref)) {
+        if (kindsById.get(ref) !== "metric") {
           v2Error(`${bf}.metricsRefs contains ${JSON.stringify(ref)} which is not a candidate.metrics[] id.`);
         }
       }
@@ -390,14 +432,18 @@ function validateV2Input(input, report, { stage = "full", gaps = validateV2Gaps(
         if (!result) v2Error(`${bf}.kind is "result" but result is empty; add a quantified result or switch kind to "behavior".`);
         if (!metricsRefs.length) v2Error(`${bf}.kind is "result" but metricsRefs is empty; link a metrics id or switch to "behavior".`);
       }
-      // 正文或 result 里出现量化数字，就必须能回指 candidate.metrics[]，否则删掉数字改定性描述。
       for (const [fieldName, value] of [["text", text], ["result", result]]) {
-        if (value && hasQuantifiedClaim(value) && !metricsRefs.length) {
-          v2Error(`${bf}.${fieldName} contains a quantified claim but metricsRefs is empty; move the number into candidate.metrics[] and reference its id, or describe it qualitatively.`);
+        if (!value) continue;
+        if (hasQuantifiedClaim(value)) {
+          if (layer === "source") v2Error(`${bf}.${fieldName} contains a quantified claim but layer is "source"; describe the source behavior qualitatively or use "user-confirmed" with a metric reference.`);
+          if (!metricsRefs.length) v2Error(`${bf}.${fieldName} contains a quantified claim but metricsRefs is empty; move the number into candidate.metrics[] and reference its id, or describe it qualitatively.`);
         }
-      }
-      if (layer === "source" && firstPersonClaim.test(text)) {
-        v2Error(`${bf}.layer is "source" but text uses a first-person contributor claim; use third person or move to "user-confirmed".`);
+        if (firstPersonClaim.test(value) || bulletResponsibility.test(value)) {
+          if (layer === "source") v2Error(`${bf}.layer is "source" but ${fieldName} uses a first-person contributor claim; use third person or move to "user-confirmed".`);
+          if (!evidenceRefs.some(({ kind: refKind }) => refKind === "contribution")) {
+            v2Error(`${bf}.${fieldName} uses a first-person contributor claim; add a candidate.contribution[] id to ${bf}.evidenceRefs.`);
+          }
+        }
       }
       return { ...raw, text: text.replace(/\s+/gu, " ") };
     });
@@ -514,7 +560,7 @@ function validateV2Input(input, report, { stage = "full", gaps = validateV2Gaps(
       v2Error(`${field}.questions accepts at most 3 items; keep the drill short.`);
     }
     const note = raw.note === undefined ? "" : v2Text(raw.note, `${field}.note`);
-    const { refs } = resolveRequirementRefs(raw.evidenceRefs, `${field}.evidenceRefs`, level, `${field}.level`);
+    const refs = resolveRequirementRefs(raw.evidenceRefs, `${field}.evidenceRefs`, level, `${field}.level`);
     // 没有证据的主题必须说明项目缺什么，否则读者会以为「没写」等于「没有这个知识点」。
     if ((level === "unverified" || level === "not-implemented") && !refs.length && !note) {
       v2Error(`${field}.note is required when level is "${level}" and evidenceRefs is empty; say what the project does not cover.`);
@@ -608,7 +654,7 @@ function validateV2Input(input, report, { stage = "full", gaps = validateV2Gaps(
         v2Error(`${itemField}.status must not be hand-set; level ${JSON.stringify(level)} maps to ${JSON.stringify(status)}. Remove status or correct level.`);
       }
       const note = item.note === undefined ? "" : v2Text(item.note, `${itemField}.note`);
-      const { refs } = resolveRequirementRefs(item.evidenceRefs, `${itemField}.evidenceRefs`, level, `${itemField}.level`);
+      const refs = resolveRequirementRefs(item.evidenceRefs, `${itemField}.evidenceRefs`, level, `${itemField}.level`);
       const linkedTitles = new Set(refs.flatMap((ref) => ref.matchTitles));
       const matchTitles = report.matches.filter(({ title }) => linkedTitles.has(title)).map(({ title }) => title);
       return { id: itemId, text, priority, level, status, note, refs, matchTitles };
@@ -663,7 +709,7 @@ function validateV2Input(input, report, { stage = "full", gaps = validateV2Gaps(
   const resolvedJdItems = jdItems.map(({ evidenceRefs, ...item }, index) => {
     const field = `jd.items[${index}].evidenceRefs`;
     const levelField = `jd.items[${index}].level`;
-    const { refs } = resolveRequirementRefs(evidenceRefs, field, item.level, levelField);
+    const refs = resolveRequirementRefs(evidenceRefs, field, item.level, levelField);
     const linkedTitles = new Set(refs.flatMap((ref) => ref.matchTitles));
     const matchTitles = report.matches.filter(({ title }) => linkedTitles.has(title)).map(({ title }) => title);
     return { ...item, refs, matchTitles };
@@ -671,9 +717,9 @@ function validateV2Input(input, report, { stage = "full", gaps = validateV2Gaps(
 
   // 结论与证据必须一致：一条必备要求都没证实，就不能建议直接投。
   if (decisionData?.action.type === "apply") {
-    const mustItems = resolvedJdItems.filter((item) => item.priority === "must");
-    const evidenced = mustItems.filter((item) => item.level === "verified" || item.level === "partial");
-    if (mustItems.length && !evidenced.length) {
+    const evidenced = resolvedJdItems.filter(({ priority, level }) =>
+      priority === "must" && (level === "verified" || level === "partial"));
+    if (!evidenced.length) {
       v2Error('decision.action.type is "apply", but no must-have JD item is verified or partial; use "improve" or "switch".');
     }
     // 卖点也要落在必备项上：不能拿一条次要必备项撑「可以投」，主推的却是加分项。
