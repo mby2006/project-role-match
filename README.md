@@ -217,7 +217,7 @@ node project-role-match/bin/project-role-match.mjs verify --root "<项目根目�
 
 ## 测试
 
-`npm test` 运行十组测试：
+`npm test` 运行以下测试组。
 
 - `test/cli.test.mjs`：CLI 行为、安装后副本、引用校验、质量门禁、回执与 `verify`
 - `test/evidence.test.mjs`：v2 证据 ID 生成、证据索引合并与引用类型解析的纯函数单测
@@ -226,11 +226,13 @@ node project-role-match/bin/project-role-match.mjs verify --root "<项目根目�
 - `test/drill.test.mjs`：练习页的题目抽取、两层/三层追问顺序、遮答案与本地进度、HTML 转义
 - `test/compare.test.mjs`：两次回执的层级变化、降级/移除识别、旧回执拒绝与双份渲染
 - `test/baselines.test.mjs`：五套通用画像的条目数、must/plus 分布、id 与别名唯一性
+- `test/report-contract.test.mjs`：阶段模板、Schema 与 CLI 的结构边界、报告字段落位
 - `test/golden.test.mjs`：对 `booking`、`search`、`rag`、`booking-interviewpack` 四个示例重新生成报告，逐字节比对 Markdown/HTML，并比对规范化后的回执
 - `test/frozen.test.mjs`：用 `test/frozen-v1.json` 校验九件 v1 基线的 SHA-256，并测试刷新守卫
 - `test/metadata.test.mjs`：Skill 的 fallback 版本与 `package.json` 一致，`package.json` 的许可证与 `LICENSE` 一致
+- `test/release-prepare.test.mjs`：隔离仓库中的正常发版准备、部分写入与逐文件回滚故障
 
-回执在比对前会把 `tool.version`、`generatedAt` 和产物文件名中的日期替换为占位符，避免时间相关字段导致基线漂移。golden 失败时会给出第一处差异行和对应的刷新命令。
+回执比对前会检查 `tool.version` 和 `generatedAt` 的格式，再把这两个值与产物文件名开头的日期替换为占位符。路径的其余部分、字节数和哈希仍严格比较。golden 失败时会给出差异与刷新命令。
 
 有意修改 v2 报告格式、HTML 样式或回执内容后，单独刷新 v2 示例基线：
 
@@ -252,7 +254,7 @@ npm run release:prepare -- patch   # 或 minor / major / 0.5.0
 
 - 同步更新 `package.json`、`project-role-match/bin/version.mjs` 和内层 `project-role-match/SKILL.md` 的 frontmatter `version`
 - 在 `CHANGELOG.md` 顶部插入一条带日期的版本条目
-- 运行完整测试；失败时自动恢复这四个文件
+- 运行完整测试。写入或测试失败时逐个恢复本次触及的文件，并报告原始错误及未恢复的路径。
 
 脚本不会自动提交、打 tag 或推送。检查 CHANGELOG 后，按脚本输出的命令提交、打 tag 并推送：
 

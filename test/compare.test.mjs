@@ -108,6 +108,22 @@ test("compare only pairs requirements with the same JD identity", () => {
   assert.equal(buildComparison(before, equivalent).mustChanges[0].kind, "upgraded");
 });
 
+test("compare separates supplied JDs with the same label but different roles", () => {
+  const suppliedBefore = { ...before, jd: { ...before.jd, source: "user-provided", label: "目标公司 JD" } };
+  const suppliedAfter = { ...after, jd: { ...after.jd, source: "user-provided", label: "目标公司 JD" } };
+  const comparison = buildComparison(suppliedBefore, { ...suppliedAfter, role: "Web 前端工程师" });
+  const matchingId = comparison.mustChanges.filter(({ id }) => id === "JD-01");
+  assert.deepEqual(matchingId.map(({ kind }) => kind), ["removed", "added"]);
+  assert.deepEqual(comparison.mustImproved, []);
+  assert.match(renderCompareMarkdown(comparison), /接口设计.*移除/);
+  assert.match(renderCompareMarkdown(comparison), /接口设计.*新增/);
+
+  // Repeated analyses of the same role and older receipts without a role can still be paired.
+  for (const compatible of [suppliedAfter, { ...suppliedAfter, role: undefined }]) {
+    assert.equal(buildComparison(suppliedBefore, compatible).mustChanges[0].kind, "upgraded");
+  }
+});
+
 test("compare renders ordinary angle brackets in receipt text as text", () => {
   const plain = structuredClone(after);
   plain.role = "Java <后端> & 平台";

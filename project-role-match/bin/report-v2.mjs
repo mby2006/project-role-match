@@ -2,6 +2,7 @@ import {
   buildEvidenceIndex, collectBulletProvenance, EvidenceRefError, resolveEvidenceRefs,
 } from "./report-evidence.mjs";
 import { buildResume } from "./report-resume.mjs";
+import { validSourcePath } from "./report-paths.mjs";
 
 const v2Levels = new Set(["verified", "partial", "unverified", "not-implemented"]);
 const v2StatusByLevel = {
@@ -49,7 +50,9 @@ const magnitudeUnits = /\s*(?:%|成(?!功|本|为|败|长|绩|果|员|效|不变
 const measuredUnits = /\s*(?:条|次|行|人|台|个|(?:秒|分钟|小时)(?!\s*(?:讲稿|自我介绍|回答|口述|演练)))/y;
 const rateSuffix = /\s*(?:[条次行人台个]\s*)?\/\s*(?:日|天|小时|分钟|秒|[sdh]\b)/iy;
 const ratePrefix = /(?:\b(?:qps|tps|rps)|百分之)$/i;
-const measurementPrefix = /(?:每秒|每分钟|每小时|每天|每日|耗时|延迟|用时|吞吐量|增加|提升|提高|增长|缩短|降低|下降|减少|降至|降到|达到|增至|提升到|缩短到)(?:了|至|到|为)?$/;
+// Change verbs also describe implementation details, so require a metric subject or an explicit rate.
+const measurementSubject = /耗时|延迟|用时|响应时间|执行时间|吞吐量|请求(?:数|量|次数)|重复预约(?:数|次数|率)|错误(?:数|次数|率)|失败(?:数|次数|率)|并发(?:数|量|人数|连接数)|内存占用|数据量/;
+const measurementPrefix = new RegExp(String.raw`(?:每秒|每分钟|每小时|每天|每日|${measurementSubject.source})\s*(?:增加|提升|提高|增长|缩短|降低|下降|减少|降|达|增|从|由)?(?:了|至|到|为)?$`);
 
 function hasQuantifiedClaim(text) {
   const normalized = text.normalize("NFKC");
@@ -152,8 +155,7 @@ function validateRemediation(raw, field) {
     .map((value, index) => v2Text(value, `${field}.${key}[${index}]`, singleLine));
   const files = list("files");
   files.forEach((path, index) => {
-    if (/[\\:\u0000-\u001f]/.test(path) || path.split("/").some((part) =>
-      !part || [".", "..", ".git", ".project-role-match"].includes(part.toLowerCase()))) {
+    if (!validSourcePath(path)) {
       v2Error(`${field}.files[${index}] must be a project-relative file path using "/".`);
     }
   });
@@ -541,7 +543,9 @@ function validateV2Input(input, report, { stage = "full", gaps = validateV2Gaps(
     );
     const level = v2Enum(v2Text(raw.level, `${field}.level`, { singleLine: true }), v2Levels, `${field}.level`);
     const projectHook = v2Text(raw.projectHook, `${field}.projectHook`, { singleLine: true });
-    const points = v2Array(raw.points, `${field}.points`, 1).map(
+    const rawPoints = v2Array(raw.points, `${field}.points`, 1);
+    if (rawPoints.length > 8) v2Error(`${field}.points accepts at most 8 items.`);
+    const points = rawPoints.map(
       (point, pointIndex) => v2Text(point, `${field}.points[${pointIndex}]`, { singleLine: true }),
     );
     const questions = v2Array(raw.questions ?? [], `${field}.questions`).map((entry, questionIndex) => {

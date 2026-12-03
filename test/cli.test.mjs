@@ -337,6 +337,70 @@ function preloadFileFault(code) {
   return `data:text/javascript,${encodeURIComponent(script)}`;
 }
 
+for (const [phase, code, operation] of [
+  ["write", "ENOSPC", `
+    await writeFile(path, data.slice(0, 32), options);
+    throw failure;`],
+  ["close", "EIO", `
+    const file = await fs.open(path, options.flag);
+    const close = file.close.bind(file);
+    // Release the real handle before reporting a close failure so Windows can unlink the file.
+    file.close = async () => {
+      await close();
+      throw failure;
+    };
+    try {
+      await file.writeFile(data, options.encoding);
+    } finally {
+      await file.close();
+    }`],
+]) {
+  test(`staged ${phase} failure leaves no published files and permits a retry`, async (t) => {
+    const root = await workspace(t);
+    await copyV2Project(root);
+    const directory = join(root, ".project-role-match");
+    const message = `injected staged ${phase} failure`;
+    const preload = preloadFileFault(`
+      import { basename, dirname } from 'node:path';
+      const writeFile = fs.writeFile;
+      fs.writeFile = async (path, data, options) => {
+        if (!basename(dirname(path)).startsWith('.pending-') || !path.endsWith('.html')) {
+          return writeFile(path, data, options);
+        }
+        const failure = Object.assign(new Error(${JSON.stringify(message)}), { code: ${JSON.stringify(code)} });
+        ${operation}
+      };`);
+
+    const writeArgs = [cli, "write", "--root", root, "--input", v2Input, "--quality", "strict", "--json-errors"];
+    await assert.rejects(run(process.execPath, ["--import", preload, ...writeArgs]), (error) => {
+      assert.equal(error.code, 1);
+      assert.equal(error.stdout, "");
+      assert.deepEqual(JSON.parse(error.stderr), { ok: false, code, field: null, message });
+      return true;
+    });
+    assert.deepEqual(await readdir(directory), []);
+
+    const written = JSON.parse((await run(process.execPath, writeArgs)).stdout);
+    assert.doesNotMatch(basename(written.receiptPath), /-2\.receipt\.json$/);
+    assert.equal(JSON.parse((await verifyCommand(root, written.receiptPath)).stdout).ok, true);
+
+    const existing = (await readdir(directory)).sort();
+    const compareArgs = [cli, "compare", "--root", root, "--before", written.receiptPath, "--after", written.receiptPath];
+    await assert.rejects(run(process.execPath, ["--import", preload, ...compareArgs]), (error) => {
+      assert.equal(error.code, 1);
+      assert.equal(error.stdout, "");
+      assert.ok(error.stderr.includes(`project-role-match: ${message}`));
+      return true;
+    });
+    assert.deepEqual((await readdir(directory)).sort(), existing);
+    assert.equal(JSON.parse((await verifyCommand(root, written.receiptPath)).stdout).ok, true);
+
+    const compared = JSON.parse((await run(process.execPath, compareArgs)).stdout);
+    assert.match(basename(compared.htmlPath), /-compare\.html$/);
+    assert.match(await readFile(compared.htmlPath, "utf8"), /两次报告对比/);
+  });
+}
+
 test("an interrupted publication leaves complete files and reserved staging for a retry", async (t) => {
   const root = await workspace(t);
   await copyV2Project(root);
@@ -1701,6 +1765,8 @@ test("compare --format markdown prints the comparison instead of writing files",
   const root = join(folder, "project");
   await copyV2Project(root);
   const written = JSON.parse((await invoke("write", root, v2Input, cli, ["--quality", "strict"])).stdout);
+  const entries = async () => (await readdir(root, { recursive: true })).sort();
+  const before = await entries();
   const { stdout } = await run(process.execPath, [
     cli, "compare", "--root", root,
     "--before", written.receiptPath, "--after", written.receiptPath,
@@ -1708,6 +1774,7 @@ test("compare --format markdown prints the comparison instead of writing files",
   ]);
   assert.match(stdout, /# 两次报告对比/);
   assert.match(stdout, /必备项有证据/);
+  assert.deepEqual(await entries(), before);
 });
 
 test("compare rejects receipts without per-item conclusions", async (t) => {

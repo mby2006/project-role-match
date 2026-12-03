@@ -471,13 +471,30 @@ test("v2 permits apply with no highlights when a must-have is evidenced", () => 
 });
 
 test("v2 requires a metric for full-width, Chinese and mixed-case quantitative claims", () => {
-  for (const phrase of ["重复率下降３０％", "重复率降低三成", "每秒三百次", "达到 Qps 1200", "延迟降到三秒", "错误率降到百分之三"]) {
+  for (const phrase of [
+    "重复率下降３０％", "重复率降低三成", "每秒三百次", "达到 Qps 1200", "延迟降到三秒",
+    "错误率降到百分之三", "请求数增加三个", "每秒增加三个请求", "失败次数从三次降到一次", "平均延迟由三秒降到一秒",
+  ]) {
     const input = structuredClone(example);
     const match = input.matches[0];
     match.scripts["1min"] = phrase;
     assert.throws(() => validateV2Input(input, report), /scripts\.1min mentions a quantified result/);
     match.scriptRefs["1min"].push("metric-1");
     assert.doesNotThrow(() => validateV2Input(input, report));
+  }
+});
+
+test("v2 accepts structural counts in a source bullet and a script without a metric", () => {
+  for (const text of [
+    "预约接口增加一个字段，用于返回预约记录 ID。",
+    "预约接口增加 2 个字段，用于携带用户和时段。",
+    "处理器减少一层嵌套，直接返回已有预约。",
+  ]) {
+    const input = structuredClone(example);
+    const match = input.matches[0];
+    match.resumeBullets[0].text = text;
+    match.scripts["1min"] = text;
+    assert.doesNotThrow(() => validateV2Input(input, report), text);
   }
 });
 

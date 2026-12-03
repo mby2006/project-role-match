@@ -6,8 +6,37 @@ import {
   assertGolden,
   goldenDir,
   goldenExamples,
+  normalizeReceipt,
   renderExampleWorkspace,
 } from "./golden-helpers.mjs";
+
+test("golden normalization preserves directories, date-like slugs and byte checks", () => {
+  const artifact = {
+    path: ".project-role-match/2026-06-15-dir/2026-06-16-role-2026-06-17-name-2.html",
+    bytes: 17,
+    sha256: "a".repeat(64),
+  };
+  const receipt = { tool: { version: "0.5.0" }, generatedAt: "2026-06-16T08:00:00.000Z", artifacts: { html: artifact } };
+  const normalized = normalizeReceipt(receipt);
+  assert.deepEqual(normalized, {
+    tool: { version: "<version>" },
+    generatedAt: "<generatedAt>",
+    artifacts: { html: { ...artifact, path: ".project-role-match/2026-06-15-dir/<date>-role-2026-06-17-name-2.html" } },
+  });
+  assert.match(receipt.artifacts.html.path, /2026-06-16-role/);
+  const wrongName = { ...artifact, path: ".project-role-match/role-2026-06-17-name.html" };
+  assert.equal(normalizeReceipt({ ...receipt, artifacts: { html: wrongName } }).artifacts.html.path, wrongName.path);
+});
+
+test("golden normalization rejects missing or invalid version and timestamp metadata", () => {
+  const receipt = { tool: { version: "0.5.0" }, generatedAt: "2026-02-03T04:05:06.000Z" };
+  for (const tool of [undefined, {}, { version: "0.05.0" }, { version: 5 }, { version: "garbage" }]) {
+    assert.throws(() => normalizeReceipt({ ...receipt, tool }), /receipt\.tool\.version/);
+  }
+  for (const generatedAt of [undefined, 0, "not a timestamp", "2026-02-03", "2026-02-30T04:05:06.000Z"]) {
+    assert.throws(() => normalizeReceipt({ ...receipt, generatedAt }), /receipt\.generatedAt/);
+  }
+});
 
 for (const example of goldenExamples) {
   test(`golden ${example.name} outputs stay stable`, async (t) => {

@@ -6,6 +6,8 @@ import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { validSourcePath } from "../project-role-match/bin/report-paths.mjs";
+import { schemaDefinition, schemaProblem } from "./schema-contract-helpers.mjs";
 
 const run = promisify(execFile);
 const cli = fileURLToPath(new URL("../project-role-match/bin/project-role-match.mjs", import.meta.url));
@@ -21,9 +23,7 @@ function requiredPaths(node, path = "", paths = new Set()) {
     requiredPaths(property, propertyPath(key), paths);
   }
   if (node.$ref) {
-    const match = /^#\/\$defs\/([^/]+)$/.exec(node.$ref);
-    assert.ok(match && schema.$defs[match[1]], "Unresolved schema reference " + node.$ref);
-    requiredPaths(schema.$defs[match[1]], path, paths);
+    requiredPaths(schemaDefinition(schema, node.$ref), path, paths);
   }
   if (node.items) requiredPaths(node.items, path + "[]", paths);
   for (const child of [...(node.allOf ?? []), ...(node.anyOf ?? []), ...(node.oneOf ?? []), node.then, node.else]) {
@@ -48,7 +48,15 @@ test("--init emits stage-specific v2 templates and preserves an existing file", 
     const input = JSON.parse((await invoke("--stage", stage)).stdout);
     const resource = new URL(input.$schema);
     assert.equal(resource.hash, "#/$defs/" + stage);
-    assert.equal(JSON.parse(await readFile(resource, "utf8")).$schema, schema.$schema);
+    const document = JSON.parse(await readFile(resource, "utf8"));
+    assert.deepEqual(document, schema);
+    const definition = schemaDefinition(document, resource.hash);
+    assert.equal(schemaProblem(document, definition, input), null, `${stage} template must match its schema definition`);
+    const incomplete = structuredClone(input);
+    if (stage === "improve") delete incomplete.jd.items[0].remediation;
+    else delete incomplete.decision;
+    assert.equal(schemaProblem(document, definition, incomplete),
+      stage === "improve" ? "$.jd.items[0].remediation is required" : "$.decision is required");
     assert.equal(input.schemaVersion, "2");
     return input;
   }));
@@ -65,6 +73,70 @@ test("--init emits stage-specific v2 templates and preserves an existing file", 
   await assert.rejects(invoke("--output", path), /EEXIST/);
   assert.deepEqual(JSON.parse(await readFile(path, "utf8")), full);
   await assert.rejects(invoke("--stage", "unknown"), /--init/);
+});
+
+test("schema and CLI agree on the limits for knowledge points and portfolio projects", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "project-role-match-limits-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const sourceRoot = fileURLToPath(new URL("../examples/booking/", import.meta.url));
+  const input = JSON.parse(await readFile(fixture, "utf8"));
+  const manifest = join(root, "candidate.json");
+  const verify = async (draft, field, count, valid) => {
+    const problem = schemaProblem(schema, schema.$defs.full, draft);
+    await writeFile(manifest, JSON.stringify(draft));
+    const check = run(process.execPath, [cli, "check", "--root", sourceRoot, "--input", manifest, "--quality", "strict"]);
+    if (valid) {
+      assert.equal(problem, null, `${field} should allow ${count} items`);
+      assert.equal(JSON.parse((await check).stdout).ok, true);
+    } else {
+      assert.equal(problem, `$.${field} has an invalid item count`);
+      await assert.rejects(check, (error) => error.stderr.includes(field));
+    }
+  };
+  for (const count of [0, 1, 8, 9]) {
+    const points = structuredClone(input);
+    points.knowledgeMap[0].points = Array.from({ length: count }, (_, index) => `指标要点 ${index + 1}`);
+    await verify(points, "knowledgeMap[0].points", count, count > 0 && count <= 8);
+
+    const portfolio = structuredClone(input);
+    portfolio.portfolio.projects = Array.from({ length: count }, (_, index) => ({
+      name: `样例 ${index + 1}`,
+      headline: "源码核对样例",
+    }));
+    await verify(portfolio, "portfolio.projects", count, count > 0 && count <= 8);
+  }
+});
+
+test("schema and CLI accept the same source path segment shapes", async (t) => {
+  const paths = [
+    [true, ["bookings.mjs", "src/约束.sql", ".github/workflows/test.yml", "dir/.gitignore", "a..b/match.js"]],
+    [false, ["", "/root.js", "src//file.js", "src/file.js/", "src/./file.js", "src/../file.js",
+      ".git/config", "src/.GiT/config", "src/.PROJECT-ROLE-MATCH/report.md", "src\\file.js", "C:/demo.js", "bad\nfile.js"]],
+  ];
+  for (const [valid, candidates] of paths) {
+    for (const path of candidates) {
+      assert.equal(schemaProblem(schema, schema.$defs.file, path) === null, valid, JSON.stringify(path));
+      assert.equal(validSourcePath(path), valid, JSON.stringify(path));
+    }
+  }
+
+  const root = await mkdtemp(join(tmpdir(), "project-role-match-path-contract-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const manifest = join(root, "report.json");
+  const input = JSON.parse(await readFile(fixture, "utf8"));
+  const sourceRoot = fileURLToPath(new URL("../examples/booking/", import.meta.url));
+  const check = async () => {
+    await writeFile(manifest, JSON.stringify(input));
+    return run(process.execPath, [cli, "check", "--root", sourceRoot, "--input", manifest]);
+  };
+  input.jd.items[1].remediation.files[0] = "docs/.GIT/plan.md";
+  assert.match(schemaProblem(schema, schema.$defs.full, input), /remediation\.files\[0\] does not match pattern/);
+  await assert.rejects(check(), /jd\.items\[1\]\.remediation\.files\[0\] must be a project-relative file path/);
+
+  input.jd.items[1].remediation.files[0] = "docs/future-plan.md";
+  input.matches[0].evidence[0].path = "src/future-source.mjs";
+  assert.equal(schemaProblem(schema, schema.$defs.full, input), null);
+  await assert.rejects(check(), /Source file does not exist: src\/future-source\.mjs/);
 });
 
 test("every required v2 payload field reaches a report branch or has a machine-only purpose", async (t) => {
@@ -84,7 +156,15 @@ test("every required v2 payload field reaches a report branch or has a machine-o
   match.requirement = "匹配点专属岗位要求";
   match.finding = "匹配点专属项目做法";
   match.pitch = "决策卡主打亮点专属短句";
-  match.scriptRefs["3min"].push(metric.id);
+  const scriptText = { "1min": "短档专属讲稿", "3min": "中档专属讲稿", "5min": "长档专属讲稿" };
+  match.scripts["1min"] = `${scriptText["1min"]}。${match.scripts["1min"]}`;
+  match.scripts["3min"] = `${scriptText["3min"]}。${match.scripts["3min"]}`;
+  match.scripts["5min"].opening = `${scriptText["5min"]}。${match.scripts["5min"].opening}`;
+  match.scriptRefs = {
+    "1min": ["bookings.mjs:3"],
+    "3min": ["contrib-upload", metric.id],
+    "5min": ["server.mjs:8", "schema.sql:5"],
+  };
   input.candidate.avoid = [{ text: "独立的不展开范围" }];
   input.jd.items[2].note = "无引用岗位要求的缺口说明";
   const manifest = join(root, "source.json");
@@ -95,7 +175,7 @@ test("every required v2 payload field reaches a report branch or has a machine-o
     ]);
     const written = JSON.parse(stdout);
     const [md, html] = await Promise.all([readFile(written.path, "utf8"), readFile(written.htmlPath, "utf8")]);
-    return [stage, { md, html: htmlText(html) }];
+    return [stage, { md, html: htmlText(html), rawHtml: html }];
   })));
   const proved = new Set();
   const has = (path, expected, stage = "full", format = "md") => {
@@ -139,10 +219,22 @@ test("every required v2 payload field reaches a report branch or has a machine-o
   has("matches[].evidence[].startLine", "（第 " + citation.startLine + " 行）");
   has("matches[].evidence[].layer", "· 入口");
   has("matches[].evidence[].excerpt", citation.excerpt.trim());
-  for (const key of ["1min", "3min", "5min"]) {
-    const script = match.scripts[key];
-    has("matches[].scripts." + key, typeof script === "string" ? script : script.opening);
-    has("matches[].scriptRefs." + key, "依据：" + match.scriptRefs[key].join("、"));
+  const full = reportByStage.full;
+  const scriptSection = full.md.match(/^#### 分时长讲稿\n([\s\S]*?)(?=^#### )/m)?.[1];
+  assert.ok(scriptSection);
+  const markdownBlocks = [...scriptSection.matchAll(/^\*\*([135]) 分钟\*\*[^\n]*\n([\s\S]*?)(?=^\*\*[135] 分钟\*\*|(?![\s\S]))/gm)];
+  const htmlBlocks = [...full.rawHtml.matchAll(/<details class="script-block"><summary>([135]) 分钟 ([\s\S]*?)<\/details>/g)];
+  for (const [blocks, isHtml] of [[markdownBlocks, false], [htmlBlocks, true]]) {
+    assert.deepEqual(blocks.map(([, minutes]) => minutes), ["1", "3", "5"]);
+    for (const [, minutes, raw] of blocks) {
+      const key = `${minutes}min`;
+      const body = isHtml ? htmlText(raw) : raw;
+      assert.ok(body.includes(scriptText[key]), `${key} body must be rendered in its own block`);
+      const refs = isHtml ? raw.match(/<div class="script-refs">([\s\S]*?)<\/div>/)?.[1] : body.match(/^依据：.*$/m)?.[0];
+      assert.equal(htmlText(refs ?? ""), `依据：${match.scriptRefs[key].join("、")}`, `${key} references must belong to its own block`);
+      proved.add(`matches[].scripts.${key}`);
+      proved.add(`matches[].scriptRefs.${key}`);
+    }
   }
   fields("matches[].resumeBullets[]", result, ["text", "result"]);
   has("matches[].resumeBullets[].layer", "用户确认；成果型");

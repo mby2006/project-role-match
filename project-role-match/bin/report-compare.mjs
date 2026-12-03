@@ -101,9 +101,10 @@ function identityText(value) {
 function sharesJdIdentity(before, after) {
   const label = identityText(before.jdLabel);
   if (!label || label !== identityText(after.jdLabel) || before.jdSource !== after.jdSource) return false;
-  if (before.jdSource === "user-provided") return true;
   const role = identityText(before.role);
-  return before.jdSource === "role-baseline" && Boolean(role) && role === identityText(after.role);
+  const afterRole = identityText(after.role);
+  if (before.jdSource === "user-provided") return !role || !afterRole || role === afterRole;
+  return before.jdSource === "role-baseline" && Boolean(role) && role === afterRole;
 }
 
 function compareItem(oldItem, newItem) {

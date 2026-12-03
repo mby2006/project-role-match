@@ -6,7 +6,8 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 const packageUrl = new URL("../package.json", import.meta.url);
 const versionUrl = new URL("../project-role-match/bin/version.mjs", import.meta.url);
 const skillUrl = new URL("../project-role-match/SKILL.md", import.meta.url);
-const changelogUrl = new URL("../CHANGELOG.md", import.meta.url);
+const changelogPath = "CHANGELOG.md";
+const changelogUrl = new URL(`../${changelogPath}`, import.meta.url);
 
 function parseVersion(value) {
   const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(value);
@@ -53,7 +54,7 @@ function addChangelogEntry(existing, version) {
     return `# Changelog\n\nAll notable changes to this project are documented in this file.\n\n${entry}`;
   }
   if (new RegExp(`^## \\[${escapeRegExp(version)}\\]`, "m").test(existing)) {
-    throw new Error(`CHANGELOG.md already contains version ${version}.`);
+    throw new Error(`${changelogPath} already contains version ${version}.`);
   }
   const headingIndex = existing.search(/^## \[/m);
   if (headingIndex === -1) {
@@ -64,22 +65,24 @@ function addChangelogEntry(existing, version) {
 
 async function readOptional(url) {
   try {
-    return await readFile(url, "utf8");
+    return await readFile(url);
   } catch (error) {
     if (error.code === "ENOENT") return null;
     throw error;
   }
 }
 
-async function restore(originals) {
-  await writeFile(packageUrl, originals.package, "utf8");
-  await writeFile(versionUrl, originals.version, "utf8");
-  await writeFile(skillUrl, originals.skill, "utf8");
-  if (originals.changelog === null) {
-    await rm(changelogUrl, { force: true });
-  } else {
-    await writeFile(changelogUrl, originals.changelog, "utf8");
+async function restore(touched) {
+  const failures = [];
+  for (const { url, original } of touched.toReversed()) {
+    try {
+      if (original === null) await rm(url, { force: true });
+      else await writeFile(url, original);
+    } catch (error) {
+      failures.push(`${fileURLToPath(url)}: ${error.message}`);
+    }
   }
+  return failures;
 }
 
 async function main() {
@@ -95,45 +98,40 @@ async function main() {
     throw new Error("Working tree is not clean. Commit or stash changes before preparing a release.");
   }
 
-  const packageText = await readFile(packageUrl, "utf8");
-  const packageJson = JSON.parse(packageText);
-  const versionText = await readFile(versionUrl, "utf8");
-  const skillText = await readFile(skillUrl, "utf8");
-  const changelog = await readOptional(changelogUrl);
+  const [packageBytes, versionBytes, skillBytes, changelogBytes] = await Promise.all([
+    readFile(packageUrl), readFile(versionUrl), readFile(skillUrl), readOptional(changelogUrl),
+  ]);
+  const packageJson = JSON.parse(packageBytes.toString("utf8"));
+  const versionText = versionBytes.toString("utf8");
+  const skillText = skillBytes.toString("utf8");
   const target = resolveVersion(packageJson.version, input);
-  const originals = { package: packageText, version: versionText, skill: skillText, changelog };
-
+  const versionPattern = /export const fallbackToolVersion = "[^"]+";/;
+  if (!versionPattern.test(versionText)) {
+    throw new Error("Could not find fallbackToolVersion in version.mjs.");
+  }
+  const skillVersionPattern = /^version: [^\n]+$/m;
+  if (!skillVersionPattern.test(skillText)) {
+    throw new Error("Could not find frontmatter version in SKILL.md.");
+  }
+  const updates = [
+    { url: packageUrl, original: packageBytes, content: `${JSON.stringify({ ...packageJson, version: target }, null, 2)}\n` },
+    { url: versionUrl, original: versionBytes, content: versionText.replace(versionPattern, `export const fallbackToolVersion = "${target}";`) },
+    { url: skillUrl, original: skillBytes, content: skillText.replace(skillVersionPattern, `version: ${target}`) },
+    { url: changelogUrl, original: changelogBytes, content: addChangelogEntry(changelogBytes?.toString("utf8") ?? null, target) },
+  ];
+  const touched = [];
   try {
-    await writeFile(
-      packageUrl,
-      `${JSON.stringify({ ...packageJson, version: target }, null, 2)}\n`,
-      "utf8",
-    );
-    const versionPattern = /export const fallbackToolVersion = "[^"]+";/;
-    if (!versionPattern.test(versionText)) {
-      throw new Error("Could not find fallbackToolVersion in version.mjs.");
+    for (const update of updates) {
+      // A failed write may already have truncated the file.
+      touched.push(update);
+      await writeFile(update.url, update.content, "utf8");
     }
-    await writeFile(
-      versionUrl,
-      versionText.replace(
-        versionPattern,
-        `export const fallbackToolVersion = "${target}";`,
-      ),
-      "utf8",
-    );
-    const skillVersionPattern = /^version: [^\n]+$/m;
-    if (!skillVersionPattern.test(skillText)) {
-      throw new Error("Could not find frontmatter version in SKILL.md.");
-    }
-    await writeFile(
-      skillUrl,
-      skillText.replace(skillVersionPattern, `version: ${target}`),
-      "utf8",
-    );
-    await writeFile(changelogUrl, addChangelogEntry(changelog, target), "utf8");
     execSync("npm test", { cwd: root, stdio: "inherit" });
   } catch (error) {
-    await restore(originals);
+    const failures = await restore(touched);
+    if (failures.length) {
+      throw new Error([error.message, "Rollback failed for:", ...failures.map((failure) => `  - ${failure}`)].join("\n"), { cause: error });
+    }
     throw error;
   }
 
@@ -141,9 +139,9 @@ async function main() {
   console.log("  - package.json");
   console.log("  - project-role-match/bin/version.mjs");
   console.log("  - project-role-match/SKILL.md (frontmatter version)");
-  console.log("  - CHANGELOG.md");
-  console.log("\nReview CHANGELOG.md, then:");
-  console.log("  git add package.json project-role-match/bin/version.mjs project-role-match/SKILL.md CHANGELOG.md");
+  console.log(`  - ${changelogPath}`);
+  console.log(`\nReview ${changelogPath}, then:`);
+  console.log(`  git add package.json project-role-match/bin/version.mjs project-role-match/SKILL.md ${changelogPath}`);
   console.log(`  git commit -m "chore: release v${target}"`);
   console.log(`  git tag v${target}`);
   console.log("  git push && git push --tags");

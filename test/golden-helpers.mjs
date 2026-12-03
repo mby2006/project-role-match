@@ -59,12 +59,23 @@ export async function renderExampleWorkspace(example, { nodeArgs = [] } = {}) {
 }
 
 export function normalizeReceipt(receipt) {
+  const version = receipt.tool?.version;
+  const generatedAt = receipt.generatedAt;
+  assert.ok(typeof version === "string" && /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/.test(version),
+    "receipt.tool.version must be a major.minor.patch version");
+  const timestamp = typeof generatedAt === "string" ? Date.parse(generatedAt) : NaN;
+  assert.ok(Number.isFinite(timestamp) && new Date(timestamp).toISOString() === generatedAt,
+    "receipt.generatedAt must be a canonical ISO timestamp");
+
   const normalized = structuredClone(receipt);
   normalized.tool.version = "<version>";
   normalized.generatedAt = "<generatedAt>";
   for (const artifact of Object.values(normalized.artifacts ?? {})) {
     if (typeof artifact?.path === "string") {
-      artifact.path = artifact.path.replace(/\d{4}-\d{2}-\d{2}-/g, "<date>-");
+      const basenameStart = artifact.path.lastIndexOf("/") + 1;
+      const prefix = artifact.path.slice(0, basenameStart);
+      const name = artifact.path.slice(basenameStart);
+      artifact.path = prefix + name.replace(/^\d{4}-\d{2}-\d{2}-/, "<date>-");
     }
   }
   return normalized;

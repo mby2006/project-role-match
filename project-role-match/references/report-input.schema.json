@@ -15,7 +15,11 @@
       "description": "CLI 根据引用层级校验前三档。实现加接入或运行是 verified，只有实现是 partial，缺实现是 unverified。not-implemented 由明确的引用或说明支撑。",
       "enum": ["verified", "partial", "unverified", "not-implemented"]
     },
-    "file": { "type": "string", "pattern": "^(?!/)(?!.*(?:^|/)\\.{1,2}(?:/|$))[^\\\\:\\u0000-\\u001f]+$" },
+    "file": {
+      "type": "string",
+      "description": "以 / 分隔的项目相对路径。每段非空，禁止 .、.. 及大小写不限的 .git 和 .project-role-match 目录段。",
+      "pattern": "^(?!(?:[^/]+/)*\\.(?:\\.?|[gG][iI][tT]|[pP][rR][oO][jJ][eE][cC][tT]-[rR][oO][lL][eE]-[mM][aA][tT][cC][hH])(?:/|$))[^/\\\\:\\u0000-\\u001f]+(?:/[^/\\\\:\\u0000-\\u001f]+)*$"
+    },
     "citation": {
       "type": "object",
       "required": ["path", "startLine", "excerpt", "layer"],
@@ -337,7 +341,7 @@
       "required": ["projects"],
       "properties": {
         "note": { "$ref": "#/$defs/text" },
-        "projects": { "type": "array", "maxItems": 8, "items": { "$ref": "#/$defs/portfolioProject" } }
+        "projects": { "type": "array", "minItems": 1, "maxItems": 8, "items": { "$ref": "#/$defs/portfolioProject" } }
       }
     },
     "base": {

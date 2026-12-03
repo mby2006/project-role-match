@@ -115,7 +115,7 @@ node project-role-match/bin/project-role-match.mjs baseline --role java-backend 
 - `test/frozen.test.mjs`：校验 v1 基线的 SHA-256、单字节篡改检测和刷新守卫
 - `test/frozen-v1.json`：记录 `booking`、`search`、`rag` 的 Markdown、HTML 和回执共九件文件的原始字节哈希
 - `test/golden-helpers.mjs`：示例注册表、临时工作区渲染、回执规范化
-- 回执在 golden 中会把 `tool.version`、`generatedAt` 和产物文件名中的日期替换为占位符；报告正文和 HTML 不含时间戳
+- golden 回执先校验 `tool.version` 和 `generatedAt` 的格式，再把两者及产物文件名开头的日期换成占位符。目录、文件名的其余部分、字节数和哈希参与严格比较。
 - `npm run test:update-golden` 按注册表刷新非冻结基线，默认跳过 v1。用 `npm run test:update-golden -- --dry-run` 预览，或在 `--` 后指定示例名。新增基线须独立生成并在快照之后纳入 diff 审阅。
 - `--force-v1` 仅用于已批准的 v1 变更。此时须手动更新哈希清单并审查基线与清单的差异。有意修改 v2 报告文本、HTML 模板/CSS/JS 或回执内容时，刷新对应 v2 基线并审查差异。
 - `.gitattributes` 强制 LF；golden 测试逐字节比较，避免 Windows CRLF 漂移
@@ -134,7 +134,8 @@ node project-role-match/bin/project-role-match.mjs baseline --role java-backend 
 ## 发布
 
 - 日常改动：`npm test` → commit → push；不要手动改版本号或许可证。
-- 发版：`npm run release:prepare -- <patch|minor|major|x.y.z>` 会检查工作区是否干净，同步 `package.json` 与 `bin/version.mjs`，插入 CHANGELOG 条目并运行完整测试；失败会自动恢复这三个文件。脚本不自动 commit/tag/push，按它输出的命令执行。
+- 发版回滚按原始字节恢复本次尝试写入的文件。单个文件恢复失败时仍会处理剩余文件，最后汇报原始错误与所有恢复失败的路径。
+- 发版：`npm run release:prepare -- <patch|minor|major|x.y.z>` 会检查工作区是否干净，同步 `package.json`、`project-role-match/bin/version.mjs` 与 `project-role-match/SKILL.md` 的版本，在 `CHANGELOG.md` 插入条目并运行完整测试。失败时脚本会尝试恢复这四个文件。提交、打 tag 和推送按脚本输出的命令执行。
 - 远程安装验证：
   `npx skills add https://github.com/mby2006/project-role-match/tree/main/project-role-match --skill project-role-match --copy`
 - Skill 运行要求 Node 20+；`skills` 安装器要求 Node 22.20+。

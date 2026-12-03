@@ -135,7 +135,7 @@ Agent 从项目清单和 Git remote 读取可核实的项目信息，角色、�
 
 **`portfolio`**（多项目 portfolio，可选）：
 
-`{ note?, projects[] }`，每个项目 `{ name, role?, period?, headline, stack?[], bestFor?[], note? }`。**只做汇总，不跨仓库核对源码**，报告会显式标注「其他项目是汇总信息」；项目名不得重复。当前项目自动作为「本次核对」一行排在最前。
+`{ note?, projects[] }`，提供 `portfolio` 时须填写 1–8 个项目。每项为 `{ name, role?, period?, headline, stack?[], bestFor?[], note? }`，项目名须唯一。当前项目作为「本次核对」排在最前，其余项目以汇总信息显示。
 
 **`knowledgeMap`**（八股/知识地图，可选）：
 
@@ -170,6 +170,7 @@ Agent 从项目清单和 Git remote 读取可核实的项目信息，角色、�
 
 - `evidence[]` 每项新增 `id`（稳定引用标识，格式 `path:startLine`，由脚本确定性生成，模型无需填写）和 **`layer`（必填）**：`"entry"`（路由注册、导出函数、CLI 命令、事件处理器）、`"implementation"`（关键分支、数据读写、错误处理、DDL）、`"integration"`（启动注册、路由挂载、迁移、环境配置）、`"runtime"`（测试、基准记录、日志、部署配置）。层级决定岗位要求能写到哪一档匹配度，报告会在每条引用后标出层级。
 - 同一个 `path:startLine` 可以在多个匹配点复用。证据索引会合并相同记录并保留所有关联匹配点。层级、范围或摘录冲突时会报出两处定义的位置。
+- 引用和补强方案中的路径均以 `/` 分隔。每段须非空，禁止 `.`、`..` 与大小写不限的 `.git`、`.project-role-match` 段。CLI 另核对源码文件的真实位置、是否存在及摘录内容。
 - `pitch`：一句话介绍（用于决策卡下钻）。
 - `scripts`：`{ "1min": "...", "3min": "...", "5min": "..." }` 三个键必填，分时长讲稿。**讲稿正文里的量化数字同样要挂指标**：某档讲稿出现百分比、QPS、次数等量化表述时，该档 `scriptRefs` 必须至少有一条 `candidate.metrics[]` 引用，否则报错。**`5min` 还可以写成对象**：`{ "opening": "...", "implementation": "...", "tradeoffs": "...", "limits": "...", "verification": "..." }`（开场/实现/取舍/边界/验证），至少一段、每段非空，其他键名会报错。分段只影响渲染，`scriptRefs.5min` 仍是一组引用；`trigger` 可落在任意一段。
 - `scriptRefs`：对象，键必须恰好为 `1min`、`3min`、`5min`。每个键对应至少含一条引用的字符串数组，可引用源码证据 ID（`path:startLine`）、`candidate.contribution[].id`（`contrib-*`）或 `candidate.metrics[].id`（`metric-*`）。讲稿中出现「我负责」「团队实现」等贡献表述时，该段必须引用至少一条 `contribution`。Markdown 和 HTML 均在讲稿正文后展示「依据」。
@@ -329,7 +330,7 @@ node "<Skill目录>/bin/project-role-match.mjs" compare \
 
 读两份 `write` 产生的回执，逐条比较岗位要求的层级变化（提升/下降/新增/移除）、必备与加分项的覆盖数、亮点增减、证据量与「仍未解决」。输出写到 `.project-role-match/`，文件名带 `-compare` 后缀；只产出 `.md` 与 `.html`，不写回执——它是派生视图，不是新的分析结论。`--format markdown` 直接打印正文，便于聊天交付。
 
-`compare` 先核对两份回执的 JD 来源和标签。通用岗位画像还须匹配岗位名称。只有同一 JD 中编号和要求文本均相符的条目才计算升降级。复用编号但改了要求文本时，旧要求显示为「移除」，新要求显示为「新增」。Markdown 和 HTML 均汇总必备项、加分项各自的有证据条数与总数，正文用「上次」「这次」及 JD 标签或岗位名称标识两份报告。
+`compare` 先核对两份回执的 JD 来源和标签。两份回执均填写岗位名称时，岗位也须一致，通用岗位画像始终要求两份回执都有岗位名称。只有同一 JD 中编号和要求文本均相符的条目才计算升降级。复用编号但改了要求文本时，旧要求显示为「移除」，新要求显示为「新增」。Markdown 和 HTML 均汇总必备项、加分项各自的有证据条数与总数，正文用「上次」「这次」及 JD 标签或岗位名称标识两份报告。
 
 回执提供的 `summary.citations` 和 `summary.matches` 须为非负安全整数。缺省时按 `0` 处理，提供无效值时在写入对比产物前报错。
 
