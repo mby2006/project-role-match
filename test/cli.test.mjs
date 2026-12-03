@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cp, mkdtemp, readFile, readdir, realpath, rm, stat, symlink, unlink, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, rmdir, stat, symlink, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -328,6 +328,88 @@ test("concurrent runs preserve every artifact", async (t) => {
   assert.equal(receipts[0].artifacts.html.sha256, receipts[1].artifacts.html.sha256);
 });
 
+function preloadFileFault(code) {
+  const script = `import fs from 'node:fs/promises';
+    import { syncBuiltinESMExports } from 'node:module';
+    ${code}
+    syncBuiltinESMExports();`;
+  return `data:text/javascript,${encodeURIComponent(script)}`;
+}
+
+test("an interrupted publication leaves complete files and reserved staging for a retry", async (t) => {
+  const root = await workspace(t);
+  await copyV2Project(root);
+  const preload = preloadFileFault(`
+    const link = fs.link;
+    fs.link = async (...args) => {
+      await link(...args);
+      process.exit(99);
+    };`);
+  const directory = join(root, ".project-role-match");
+  const writeArgs = [cli, "write", "--root", root, "--input", v2Input];
+  await assert.rejects(run(process.execPath, ["--import", preload, ...writeArgs]), { code: 99 });
+
+  const getList = async () => JSON.parse((await run(process.execPath, [cli, "list", "--root", root])).stdout);
+  const interrupted = await getList();
+  assert.equal(interrupted.count, 0);
+  assert.equal(interrupted.pending.length, 1);
+  const staging = join(root, interrupted.pending[0]);
+  const staged = await readdir(staging);
+  const markdown = staged.find((name) => name.endsWith(".md"));
+  assert.equal(staged.length, 5);
+  assert.deepEqual((await readdir(directory)).sort(), [basename(staging), markdown].sort());
+  assert.match(await readFile(join(directory, markdown), "utf8"), /# Java 后端工程师/);
+  assert.deepEqual(await readFile(join(directory, markdown)), await readFile(join(staging, markdown)));
+
+  const retry = JSON.parse((await run(process.execPath, writeArgs)).stdout);
+  assert.match(retry.receiptPath, /-2\.receipt\.json$/);
+  assert.equal(JSON.parse((await verifyCommand(root, retry.receiptPath)).stdout).ok, true);
+  assert.deepEqual((await getList()).pending, interrupted.pending);
+
+  const compareArgs = [cli, "compare", "--root", root, "--before", retry.receiptPath, "--after", retry.receiptPath];
+  await assert.rejects(run(process.execPath, ["--import", preload, ...compareArgs]), { code: 99 });
+  const compareStaging = (await getList()).pending.find((path) => path.endsWith("-compare"));
+  const compareFiles = await readdir(join(root, compareStaging));
+  assert.equal(compareFiles.length, 2);
+  const compareMarkdown = compareFiles.find((name) => name.endsWith(".md"));
+  const compareHtml = compareFiles.find((name) => name.endsWith(".html"));
+  assert.match(await readFile(join(directory, compareMarkdown), "utf8"), /# 两次报告对比/);
+  await assert.rejects(stat(join(directory, compareHtml)), { code: "ENOENT" });
+  const comparison = JSON.parse((await run(process.execPath, compareArgs)).stdout);
+  assert.match(comparison.htmlPath, /-compare-2\.html$/);
+});
+
+test("publication reports both a collision and a failed rollback", async (t) => {
+  const root = await workspace(t);
+  await copyExample(root);
+  const preload = preloadFileFault(`
+    const link = fs.link;
+    const unlink = fs.unlink;
+    fs.link = async (source, target) => {
+      if (target.endsWith('.html')) throw Object.assign(new Error('injected collision'), { code: 'EEXIST' });
+      await link(source, target);
+    };
+    fs.unlink = async (path) => {
+      if (path.endsWith('.md')) throw Object.assign(new Error('injected cleanup failure'), { code: 'EPERM' });
+      await unlink(path);
+    };`);
+  await assert.rejects(
+    run(process.execPath, ["--import", preload, cli, "write", "--root", root, "--input", input, "--json-errors"]),
+    (error) => {
+      const payload = JSON.parse(error.stderr);
+      assert.equal(payload.ok, false);
+      assert.match(payload.message, /injected collision/);
+      assert.match(payload.message, /Incomplete cleanup at .*\.pending-/);
+      assert.match(payload.message, /\.md: injected cleanup failure/);
+      return true;
+    },
+  );
+  const entries = await readdir(join(root, ".project-role-match"));
+  assert.equal(entries.length, 2);
+  assert.ok(entries.some((name) => name.startsWith(".pending-")));
+  assert.ok(entries.some((name) => name.endsWith(".md")));
+});
+
 test("source links cannot escape the target repository", async (t) => {
   const folder = await workspace(t);
   const root = join(folder, "project");
@@ -468,6 +550,47 @@ test("verify --check-sources reports stale citations after the source changes", 
   assert.equal(stale.artifacts.html.status, "match");
 });
 
+test("check and verify apply the same source file boundaries", async (t) => {
+  const folder = await workspace(t);
+  const root = join(folder, "project");
+  await copyV2Project(root);
+  const sources = join(root, "sources");
+  const schema = join(sources, "schema.sql");
+  await mkdir(sources);
+  await rename(join(root, "schema.sql"), schema);
+  const manifest = join(folder, "report.json");
+  await writeFile(manifest, (await readFile(v2Input, "utf8")).replaceAll('"schema.sql', '"sources/schema.sql'));
+  const written = JSON.parse((await invoke("write", root, manifest, cli, ["--quality", "strict"])).stdout);
+  const args = [cli, "verify", "--root", root, "--receipt", written.receiptPath, "--check-sources"];
+  const assertStale = async (status) => {
+    const output = JSON.parse((await run(process.execPath, args)).stdout);
+    assert.equal(output.ok, true);
+    assert.equal(output.sources.ok, false);
+    assert.deepEqual(output.sources.stale.map(({ path, status }) => ({ path, status })), [
+      { path: "sources/schema.sql", status },
+    ]);
+  };
+
+  const original = join(folder, "original.sql");
+  await rename(schema, original);
+  await mkdir(schema);
+  await assert.rejects(invoke("check", root, manifest), /Source path is not a file/);
+  await assertStale("not-file");
+  await rmdir(schema);
+  await rename(original, schema);
+
+  const reserved = join(root, ".project-role-match", "source-fixture");
+  await rename(sources, reserved);
+  await symlink(reserved, sources, "junction");
+  await assert.rejects(invoke("check", root, manifest), /outside the permitted project paths/);
+  await assertStale("outside");
+  await assert.rejects(run(process.execPath, [...args, "--fail-on-stale"]), (error) => {
+    assert.equal(error.code, 1);
+    assert.equal(JSON.parse(error.stdout).ok, false);
+    return true;
+  });
+});
+
 test("verify --check-sources notes that v1 receipts carry no source snapshots", async (t) => {
   const folder = await workspace(t);
   await copyExample(folder);
@@ -499,6 +622,28 @@ test("check --json-errors emits a structured field error", async (t) => {
       return true;
     },
   );
+});
+
+test("check and write --json-errors emit one JSON record for argument errors", async () => {
+  for (const [command, args, message] of [
+    ["check", ["--unknown-option", "--json-errors"], /Unknown option/],
+    ["write", ["--json-errors", "--input"], /argument missing/],
+  ]) {
+    await assert.rejects(run(process.execPath, [cli, command, ...args]), (error) => {
+      assert.equal(error.code, 1);
+      assert.equal(error.stdout, "");
+      assert.equal(error.stderr.trimEnd().split("\n").length, 1);
+      const payload = JSON.parse(error.stderr);
+      assert.equal(payload.ok, false);
+      assert.equal(payload.field, null);
+      assert.match(payload.message, message);
+      return true;
+    });
+  }
+  await assert.rejects(run(process.execPath, [cli, "check", "--", "--json-errors"]), (error) => {
+    assert.match(error.stderr, /^project-role-match: /);
+    return true;
+  });
 });
 
 test("check without --json-errors keeps the human-readable error plus hint", async (t) => {
@@ -1449,11 +1594,33 @@ test("v1 reports stay at three artifacts and never save an input file", async (t
   assert.equal((await readdir(join(folder, ".project-role-match"))).length, 3);
 });
 
+test("implicit and explicit v1 ignore v2-only citation and question fields", async (t) => {
+  const folder = await workspace(t);
+  await copyExample(folder);
+  const baseline = JSON.parse((await invoke("write", folder, input, cli, ["--quality", "strict"])).stdout);
+  for (const schemaVersion of [undefined, "1"]) {
+    const manifest = await draft(folder, (data) => {
+      data.schemaVersion = schemaVersion;
+      data.matches[0].questions[0].whenUnknown = { unsupported: true };
+      data.matches[0].evidence[0].layer = ["implementation"];
+    });
+    const result = JSON.parse((await invoke("write", folder, manifest, cli, ["--quality", "strict"])).stdout);
+    assert.deepEqual(result.quality, baseline.quality);
+    assert.deepEqual(await readFile(result.path), await readFile(baseline.path));
+    assert.deepEqual(await readFile(result.htmlPath), await readFile(baseline.htmlPath));
+    const reportReceipt = async (path) => {
+      const { generatedAt, artifacts, ...receipt } = JSON.parse(await readFile(path, "utf8"));
+      return { ...receipt, artifacts: Object.values(artifacts).map(({ sha256, bytes }) => ({ sha256, bytes })) };
+    };
+    assert.deepEqual(await reportReceipt(result.receiptPath), await reportReceipt(baseline.receiptPath));
+  }
+});
+
 test("list reads every receipt in the report directory", async (t) => {
   const folder = await workspace(t);
   const root = join(folder, "project");
   await copyV2Project(root);
-  await invoke("write", root, v2Input, cli, ["--quality", "strict"]);
+  const written = JSON.parse((await invoke("write", root, v2Input, cli, ["--quality", "strict"])).stdout);
   await invoke("write", root, v2Input, cli, ["--quality", "strict", "--stage", "card"]);
 
   const listed = JSON.parse((await run(process.execPath, [cli, "list", "--root", root])).stdout);
@@ -1467,12 +1634,26 @@ test("list reads every receipt in the report directory", async (t) => {
   assert.equal(full.highlights, 1);
   assert.match(full.input, /\.input\.json$/);
   assert.match(full.drill, /\.drill\.html$/);
+  assert.deepEqual(full.artifactStatus, { markdown: "present", drill: "present", input: "present" });
   const card = listed.reports.find(({ stage }) => stage === "card");
   assert.equal(card.drill, "");
+  assert.equal(card.artifactStatus.drill, "not-generated");
+
+  await unlink(written.path);
+  await unlink(written.drillPath);
+  const receipt = JSON.parse(await readFile(written.receiptPath, "utf8"));
+  receipt.artifacts.input.path = "schema.sql";
+  await writeFile(written.receiptPath, JSON.stringify(receipt));
+  const updated = JSON.parse((await run(process.execPath, [cli, "list", "--root", root])).stdout);
+  const missing = updated.reports.find(({ stage }) => stage === "full");
+  assert.deepEqual(missing.artifactStatus, { markdown: "missing", drill: "missing", input: "invalid-path" });
+  assert.deepEqual([missing.markdown, missing.drill, missing.input], ["", "", ""]);
 
   const markdown = (await run(process.execPath, [cli, "list", "--root", root, "--format", "markdown"])).stdout;
   assert.match(markdown, /\| 时间 \| 岗位 \| 项目 \| 阶段 \| 必备 \| 加分 \| 亮点 \| 门禁 \|/);
   assert.match(markdown, /Java 后端工程师/);
+  assert.match(markdown, /\| 已丢失 \| 已丢失 \| 路径无效 \|/);
+  assert.match(markdown, /\| 存在 \| 未生成 \| 存在 \|/);
   assert.match(markdown, /列表只读回执/);
 });
 

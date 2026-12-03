@@ -64,7 +64,7 @@ node project-role-match/bin/project-role-match.mjs baseline --role java-backend 
 3. 逐条核对引用：文件存在、路径不越界、行号从 1 开始、摘录逐行完全匹配；换行统一为 LF
 4. `=2` 先做字段级校验（jd/candidate/decision/matches 新字段、证据引用命中、匹配度映射、量化数字来源），校验失败即非零退出、不写文件。随后运行质量门禁（`report-quality.mjs`）
 5. 渲染 Markdown 和独立 HTML：`=1` 用冻结的 `renderMarkdown`/`renderReportHtml`，`=2` 用 `renderMarkdownV2`/`renderReportHtmlV2`
-6. `write` 时用 `open(path, "wx")` 排他创建同一序号的 `.md`、`.html`、`.receipt.json`（完整版多一个 `.drill.html`，v2 另有 `.input.json`，顺序为 md → html → drill → input → receipt）；遇到重名时清理本轮已创建的文件并尝试下一组序号。占用三个文件名后，依次写入 Markdown、HTML 和回执。捕获到写入错误时，会关闭文件句柄并尝试清理本轮创建的文件。以 `write` 成功返回作为完成标志，回执文件在写入内容前就已创建。
+6. `write` 和 `compare` 通过 `report-publish.mjs` 在输出目录内排他占用 `.pending-<序号名>/`，写完并关闭暂存文件后，以同卷硬链接依次发布。`write` 最后发布回执，`compare` 最后发布 HTML。重名且清理成功时改用下一序号。清理失败会报告原始错误和未清理路径。`list` 会列出仍存在的暂存目录。
 7. `verify` 时读取回执，校验 schema、质量状态、产物路径边界、文件存在性、SHA-256 和字节数；`--fail-on-stale` 把 `--check-sources` 的失效引用升级为 `ok:false` 加退出码 1
 
 关键设计：
@@ -80,7 +80,7 @@ node project-role-match/bin/project-role-match.mjs baseline --role java-backend 
 - v1 HTML 使用冻结的 `stylesV1`，v2 HTML 使用独立的 `stylesV2Base` 和 `stylesV2`。v1 的九件 golden 由 SHA-256 清单锁定。
 - v2 的练面试与多岗位能力都在可选字段上：`knowledgeMap`（五类八股/知识地图）、`roleFit`、`targets`、`portfolio`，以及 `followups[].parentFollowup`（2–3 层追问）。校验与装配在 `report-v2.mjs`，渲染在 Markdown/HTML 两个渲染器，练习页在 `report-drill.mjs`。
 - `report-followups.mjs` 负责把追问数组重排成父子顺序（〔n〕仍用输入下标）；`report-pace.mjs` 估算讲稿时长（240 字/分钟），只用于展示与 `practice` 警告。
-- `list` 只读 `.project-role-match/*.receipt.json`，不碰源码；`baseline` 读 `references/role-baselines.json`，只输出条目与优先级，不预填 `level`。两者都不写文件。
+- `list` 读取 `.project-role-match/*.receipt.json` 并检查正文、练习页和输入快照的路径与存在状态。`baseline` 读取 `references/role-baselines.json`，输出条目与优先级。两者均为只读操作。
 - v2 的 `.input.json` 是原始输入的 `JSON.stringify(parsed, null, 2)` 快照；v1 分支不产出（九件 golden 锁字节）。
 - `compare` 是独立子命令：读两份回执的 `jd.items` 比较层级变化，产物带 `-compare` 后缀，不写回执、不重读源码。回执因此记录 `jd`/`coverage`/`highlights`/`project`。
 - `--stage` 现在有 `card`/`full`/`brief`/`improve`；`improve` 只出补强清单，`card`/`brief`/`improve` 都不产 drill 页。
@@ -89,7 +89,7 @@ node project-role-match/bin/project-role-match.mjs baseline --role java-backend 
 - 门禁包括：category + analysis 完整、每个匹配点至少 3 道追问、分类覆盖（`coverage` 声明或 `min(3, 匹配点数)` 个不同领域）、标题唯一。追问超过 5 道只提示。
 - v2 追加 `jd-evidence`、`deliverables`、`resume` 和 `practice`。每条岗位要求须有结论（`verified`/`partial` 须有源码证据且层级自洽，`unverified`/`not-implemented` 须有源码证据或 `note`），每条主打亮点须有至少 2 处不同位置的源码证据。这几项在 standard 下记警告，在 strict 下报错。缺少简历 bullet 或追问树在 standard 下警告、strict 下报错。`practice` 在完整版检查主问题 `whenUnknown`（strict 报错）、知识地图五类覆盖（strict 报错）、追问层数/讲稿时长/是否填知识地图（仅警告）。
 - 回执 schema 为 `project-role-match.receipt/1`。v1 记录四道 gate（citations/structure/questions/coverage），v2 按阶段追加 jd-evidence/deliverables/resume/practice。两代回执均记录错误/警告、统计摘要和产物 SHA-256；v2 另存 `jd`/`coverage`/`highlights`/`project` 快照供 `compare` 使用。
-- `verify` 要求回执记录的产物路径及其实际文件都位于项目根目录的 `.project-role-match/` 下。`verify` 只证明回执记录的产物未被改动；它不重新校验源码引用，也不证明回执本身不可伪造。源码变化后需要重新分析或重新 `check`。
+- `verify` 要求回执记录的产物路径及其真实文件均位于项目根目录的 `.project-role-match/` 下。指定 `--check-sources` 时，`verify` 与初检共用源码路径和普通文件检查，并用摘录哈希识别失效引用。`--fail-on-stale` 会让失效引用返回退出码 1。
 - HTML 是单文件、零外部请求，内联 CSS/JS，支持深浅色和折叠问答；所有报告内容都做 HTML 转义。
 - `check --format markdown` 直接打印 `report.markdown`，供聊天交付复用同一份渲染；`write` 拒绝该参数。`--include-excerpts` 由 `verifyCitation` 保留的 `excerpt` 原文渲染（Markdown 用 `~~~` 围栏、HTML 用 `<details class="excerpt">`），v1 分支不读。
 - Markdown 结构：决策卡 → 岗位基准 → 逐条对照 → 下钻（`###` JD + `####` 七项）→ 交付物 → 待核实，开头一行目录；`--stage card` 跳过下钻与交付物。v2 的 `revision` 会追加 `git <head>（N 处未提交改动）`，v1 保持原样。

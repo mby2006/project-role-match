@@ -316,7 +316,7 @@ schemaVersion 2 按报告阶段启用额外门禁。
 
 **`--include-excerpts`**（check/write 均可）让每条证据引用附带 1–3 行已逐行核对过的源码摘录：Markdown 用 `~~~` 围栏，HTML 用可折叠的 `<details>`。默认关闭；打开后报告会内嵌源码，对外分享前先确认没有凭据或敏感代码。
 
-加 `--json-errors` 时，失败信息改为向 stderr 输出单行 JSON：`{"ok":false,"code":"V2_INPUT","field":"matches[0].pitch","message":"..."}`。`field` 是出错的字段路径，`code` 为 `V2_INPUT`（v2 字段校验）或 `ERROR`（门禁、文件与参数错误）。不加该参数时输出人类可读文本加一行中文指引。
+`check` 和 `write` 加 `--json-errors` 时，stderr 在失败时输出一行 JSON，参数解析失败也使用这个格式。字段校验错误示例为 `{"ok":false,"code":"V2_INPUT","field":"matches[0].pitch","message":"..."}`。没有具体字段时 `field` 为 `null`。`code` 保留已有的错误码，例如 `ERR_PARSE_ARGS_UNKNOWN_OPTION`，其余错误使用 `ERROR`。省略该选项时，stderr 输出人类可读文本和中文指引。
 
 ### 两次报告对比（`compare`）
 
@@ -353,13 +353,15 @@ node "<Skill目录>/bin/project-role-match.mjs" compare \
 - `artifacts`：Markdown、HTML、（完整版）drill 页与 `.input.json` 的 `path`（项目根目录相对路径）、`sha256`、`bytes`。v1 只记前两项。
 - `git`（v2，能检测到时）：`head`（短提交号）与 `dirty`（未提交改动数）。分析时的代码基线，配合 `sources[]` 判断报告是否过期。
 
-回执只在 `write` 成功时写入；`check` 不写文件但返回同样的 `quality` 对象。
+`write` 在报告目录内创建 `.pending-<报告名>/` 独占序号，写完并关闭全部暂存文件后，再用硬链接逐个发布到正式路径，最后发布回执。这样每个正式文件在出现时已写完，回执出现时整组文件已发布。`compare` 用同一机制，Markdown 先发布，HTML 最后发布。输出所在文件系统须支持同卷硬链接。
+
+进程中断后，`list` 会显示保留的暂存目录。再次运行原命令会另选序号。确认原进程已退出后，可核查旧序号的结果。若正式回执存在并通过 `verify`，可保留正式文件并清理该序号的暂存目录。若回执缺失，只清理确认与暂存文件为同一硬链接的正式产物和暂存目录。对比报告以正式 Markdown 和 HTML 都存在且对应暂存文件为准。若 CLI 报告清理失败，错误会包含原始失败和未清理的路径。
 
 ### 校验回执
 
 `verify --root <项目根目录> --receipt <回执路径|->` 读取回执，重新计算 Markdown 和 HTML 的 SHA-256 与字节数，并检查回执 schema、产物是否缺失及路径边界。成功时输出每个产物的 `status: "match"`、预期/实际哈希和字节数；文件缺失、被修改、路径越界或 schema 不匹配时返回非零退出码并列出原因。`--receipt -` 从标准输入读取回执。
 
-追加 `--check-sources` 会按回执里的 `sources[]` 重算每条引用的摘录哈希，输出 `sources: { ok, checked, stale[] }`。`stale` 的 `status` 取值：`mismatch`（行错位或内容改了）、`missing`（文件已删）、`unreadable`、`outside`（越出项目）、`invalid-path`/`invalid-lines`（快照本身异常）。默认只报告不阻断：`sources.ok` 为 `false` 时整体 `ok` 仍为 `true`，由你判断是否重跑报告。v1 回执没有 `sources`，返回 `checked: 0` 和说明。
+追加 `--check-sources` 会按回执里的 `sources[]` 重算每条引用的摘录哈希，输出 `sources: { ok, checked, stale[] }`。初检和复验均要求引用指向项目中的普通文件。`stale` 的 `status` 可为 `mismatch`（行错位或内容改变）、`missing`（文件已丢失）、`not-file`（例如路径变成目录）、`unreadable`（读取失败）、`outside`（真实路径越出项目或进入 `.git`、`.project-role-match`）、`invalid-path` 或 `invalid-lines`（回执中的引用异常）。普通复验发现失效引用时，`sources.ok` 为 `false`，整体 `ok` 仍为 `true`。v1 回执没有 `sources`，返回 `checked: 0` 和说明。
 
 **`--fail-on-stale`**（隐含 `--check-sources`）把源码变更变成失败：有任一失效引用时输出 `ok: false`、列出失效的 `path:startLine`、以退出码 1 结束，stderr 给出「重新生成报告」的提示。适合投递前或 CI 里当最后一道闸。`.input.json` 被删或改动同样会让 `verify` 失败。
 
@@ -367,7 +369,9 @@ node "<Skill目录>/bin/project-role-match.mjs" compare \
 
 ### 列出历史报告（`list`）
 
-`list --root <项目根目录> [--format json|markdown]` 扫描 `.project-role-match/` 下的回执，输出时间、岗位、项目、阶段、必备/加分覆盖、亮点数、门禁状态，以及 markdown / drill / input 三个产物是否存在。排序按生成时间倒序。它只读回执、不读源码，所以很快；想确认引用是否还对得上仍然要 `verify --check-sources`。
+`list --root <项目根目录> [--format json|markdown]` 按生成时间倒序列出 `.project-role-match/` 下的回执。JSON 中的 `artifactStatus` 分别记录 `markdown`、`drill`、`input` 的状态。`present` 表示确认存在，`missing` 表示回执记录了文件但文件已丢失，`not-generated` 表示该次未记录对应产物。其他状态为 `invalid-path`、`outside`、`not-file` 和 `unreadable`。现有路径字段只在 `present` 时返回路径，其余情况返回空字符串。Markdown 表格显示相同状态的中文标签。
+
+JSON 的 `pending` 和 Markdown 的暂存目录清单会列出正在写入或需要检查的目录。`list` 只读取回执并检查文件状态。用 `verify` 核对产物内容，用 `verify --check-sources` 复核引用。
 
 ## 常见报错对照
 

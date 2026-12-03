@@ -1,15 +1,12 @@
 import { createHash } from "node:crypto";
-import { readFile, realpath, stat } from "node:fs/promises";
-import { isAbsolute, join, relative, sep } from "node:path";
+import { readFile } from "node:fs/promises";
+import { relative, sep } from "node:path";
+import { readSourceLines, resolveArtifactFile, validSourcePath } from "./report-paths.mjs";
 
 export const receiptSchema = "project-role-match.receipt/1";
 
 function sha256(content) {
   return createHash("sha256").update(content).digest("hex");
-}
-
-function normalizeLines(text) {
-  return text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
 }
 
 function artifactRecord(root, path, content) {
@@ -98,16 +95,6 @@ export function buildReceipt({ root, report, toolVersion, paths }) {
   };
 }
 
-function validArtifactPath(path) {
-  if (typeof path !== "string" || !path || /[\\:\u0000-\u001F]/.test(path)) return false;
-  const segments = path.split("/");
-  if (segments.length < 2 || segments[0] !== ".project-role-match") return false;
-  return segments.every(
-    (segment) =>
-      segment && segment !== "." && segment !== ".." && segment.toLowerCase() !== ".git",
-  );
-}
-
 async function verifyArtifact(root, kind, artifact, issues) {
   const label = `${kind} artifact`;
   if (!artifact || typeof artifact !== "object") {
@@ -115,7 +102,8 @@ async function verifyArtifact(root, kind, artifact, issues) {
     return { status: "invalid" };
   }
   const { path, sha256: expectedSha256, bytes: expectedBytes } = artifact;
-  if (!validArtifactPath(path)) {
+  const { status, resolved } = await resolveArtifactFile(root, path);
+  if (status === "invalid-path") {
     issues.push(`${label} has an invalid project-relative path: ${JSON.stringify(path)} (must be under .project-role-match/).`);
     return { path, status: "invalid" };
   }
@@ -126,24 +114,15 @@ async function verifyArtifact(root, kind, artifact, issues) {
     issues.push(`${label} has an invalid byte count: ${JSON.stringify(expectedBytes)}`);
   }
 
-  let resolved;
-  try {
-    resolved = await realpath(join(root, path));
-  } catch (error) {
-    if (error.code === "ENOENT") {
-      issues.push(`${label} does not exist: ${path}`);
-      return { path, status: "missing", expectedSha256, expectedBytes };
-    }
-    throw error;
-  }
-  const resolvedPath = relative(root, resolved).split(sep).join("/");
-  if (isAbsolute(resolvedPath) || !validArtifactPath(resolvedPath)) {
-    issues.push(`${label} is outside the permitted project paths: ${path}`);
-    return { path, status: "outside", expectedSha256, expectedBytes };
-  }
-  if (!(await stat(resolved)).isFile()) {
-    issues.push(`${label} is not a file: ${path}`);
-    return { path, status: "invalid", expectedSha256, expectedBytes };
+  if (status !== "present") {
+    const reason = {
+      missing: "does not exist",
+      outside: "is outside the permitted project paths",
+      "not-file": "is not a file",
+      unreadable: "cannot be read",
+    }[status];
+    issues.push(`${label} ${reason}: ${path}`);
+    return { path, status, expectedSha256, expectedBytes };
   }
 
   const content = await readFile(resolved);
@@ -170,16 +149,6 @@ async function verifyArtifact(root, kind, artifact, issues) {
   };
 }
 
-function validSourcePath(path) {
-  if (typeof path !== "string" || !path || /[\\:\u0000-\u001F]/.test(path)) return false;
-  return path.split("/").every(
-    (segment) =>
-      segment && segment !== "." && segment !== ".." &&
-      segment.toLowerCase() !== ".git" &&
-      segment.toLowerCase() !== ".project-role-match",
-  );
-}
-
 // 只报告、不阻断：源码变动说明报告引用已过期，应由用户决定是否重跑。
 async function verifySources(root, sources) {
   const cache = new Map();
@@ -200,22 +169,11 @@ async function verifySources(root, sources) {
       stale.push({ path, startLine, endLine, status: "invalid-lines" });
       continue;
     }
-    let lines = cache.get(path);
-    if (!lines) {
-      let resolved;
-      try {
-        resolved = await realpath(join(root, path));
-      } catch (error) {
-        stale.push({ path, startLine, endLine, status: error.code === "ENOENT" ? "missing" : "unreadable" });
-        continue;
-      }
-      const resolvedPath = relative(root, resolved);
-      if (isAbsolute(resolvedPath) || resolvedPath.split(sep).includes("..")) {
-        stale.push({ path, startLine, endLine, status: "outside" });
-        continue;
-      }
-      lines = normalizeLines(await readFile(resolved, "utf8")).split("\n");
-      cache.set(path, lines);
+    if (!cache.has(path)) cache.set(path, await readSourceLines(root, path));
+    const { lines, status } = cache.get(path);
+    if (status) {
+      stale.push({ path, startLine, endLine, status });
+      continue;
     }
     const actual = lines.slice(startLine - 1, endLine).join("\n");
     checked += 1;

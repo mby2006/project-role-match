@@ -1,15 +1,17 @@
 #!/usr/bin/env node
 
 import { readFileSync } from "node:fs";
-import { lstat, mkdir, open, readFile, readdir, realpath, stat, unlink, writeFile } from "node:fs/promises";
+import { lstat, readFile, readdir, realpath, stat, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { join, resolve } from "node:path";
 import { parseArgs, promisify } from "node:util";
 import { renderReportHtml, renderReportHtmlBrief, renderReportHtmlImprove, renderReportHtmlV2 } from "./report-html.mjs";
 import { evidenceId } from "./report-evidence.mjs";
 import { evaluateReportQuality } from "./report-quality.mjs";
 import { buildReceipt, verifyReceipt } from "./report-receipt.mjs";
+import { normalizeLines, readSourceLines, reportDirectory, resolveArtifactFile, stagingPrefix, validSourcePath } from "./report-paths.mjs";
+import { publishArtifacts } from "./report-publish.mjs";
 import { buildV2Data, remediationDetails, validateV2Gaps, validateV2Input } from "./report-v2.mjs";
 import { describeKeywordCoverage } from "./report-resume.mjs";
 import { estimateSpeech, formatDuration, paceLabel } from "./report-pace.mjs";
@@ -19,9 +21,7 @@ import { orderFollowups } from "./report-followups.mjs";
 import { fallbackToolVersion } from "./version.mjs";
 import { buildInputTemplate, reportInputSchema } from "./report-template.mjs";
 
-const reportDirectory = ".project-role-match";
 const reportStages = ["card", "full", "brief", "improve"];
-const excludedDirectories = new Set([reportDirectory, ".git"]);
 let jsonErrorsEnabled = false;
 const execFileAsync = promisify(execFile);
 
@@ -68,20 +68,9 @@ function requireArray(value, name, min) {
   return value;
 }
 
-function normalizeLines(text) {
-  return text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
-}
-
-function allowedSegments(segments) {
-  return segments.every((segment) =>
-    segment && segment !== "." && segment !== ".." &&
-    !excludedDirectories.has(segment.toLowerCase())
-  );
-}
-
 async function verifyCitation(citation, root, sources) {
   const path = citation?.path;
-  if (typeof path !== "string" || /[\\:\u0000-\u001F]/.test(path) || !allowedSegments(path.split("/"))) {
+  if (!validSourcePath(path)) {
     throw new Error(`Invalid project-relative source path: ${JSON.stringify(path)}`);
   }
   const { startLine, excerpt } = citation;
@@ -90,16 +79,12 @@ async function verifyCitation(citation, root, sources) {
   }
   requiredText(excerpt, `Excerpt for ${path}`);
   if (!sources.has(path)) {
-    const source = await realpath(join(root, path)).catch((error) => {
-      if (error.code === "ENOENT") throw new Error(`Source file does not exist: ${path}`);
-      throw error;
-    });
-    const resolvedPath = relative(root, source);
-    if (isAbsolute(resolvedPath) || !allowedSegments(resolvedPath.split(sep))) {
-      throw new Error(`Source file is outside the permitted project paths: ${path}`);
-    }
-    if (!(await stat(source)).isFile()) throw new Error(`Source path is not a file: ${path}`);
-    sources.set(path, normalizeLines(await readFile(source, "utf8")).split("\n"));
+    const { lines, status } = await readSourceLines(root, path);
+    if (status === "missing") throw new Error(`Source file does not exist: ${path}`);
+    if (status === "outside") throw new Error(`Source file is outside the permitted project paths: ${path}`);
+    if (status === "not-file") throw new Error(`Source path is not a file: ${path}`);
+    if (status) throw new Error(`Source file cannot be read: ${path}`);
+    sources.set(path, lines);
   }
   const expected = normalizeLines(excerpt).split("\n");
   const endLine = startLine + expected.length - 1;
@@ -765,6 +750,7 @@ function renderMarkdownBrief(report, v2) {
 }
 
 async function buildReport(input, root, profile, schemaVersion = "1", stage = "full", options = {}) {
+  const isV2 = schemaVersion === "2";
   const improve = stage === "improve";
   const role = requiredText(input?.role, "role", { singleLine: true });
   const basis = requiredText(input.basis, "basis");
@@ -810,9 +796,9 @@ async function buildReport(input, root, profile, schemaVersion = "1", stage = "f
           question: requiredText(entry?.question, `${questionField}.question`, { singleLine: true }),
           answer: requiredText(entry.answer, `${questionField}.answer`),
           // 主问题的「不会时怎么答」可省略；给了就一并渲染，与追问树同一口径。
-          whenUnknown: entry.whenUnknown === undefined
-            ? ""
-            : requiredText(entry.whenUnknown, `${questionField}.whenUnknown`),
+          whenUnknown: isV2 && entry.whenUnknown !== undefined
+            ? requiredText(entry.whenUnknown, `${questionField}.whenUnknown`)
+            : "",
         };
       },
     );
@@ -820,9 +806,9 @@ async function buildReport(input, root, profile, schemaVersion = "1", stage = "f
     for (const [citationIndex, citation] of requireArray(match.evidence, `${field}.evidence`, 1).entries()) {
       const verified = await verifyCitation(citation, root, sources);
       // v2 要求每条引用声明证据层级（入口/实现/接入/运行）；v1 不读该字段，留空即忽略。
-      const layer = citation?.layer === undefined
-        ? ""
-        : requiredText(citation.layer, `${field}.evidence[${citationIndex}].layer`, { singleLine: true });
+      const layer = isV2 && citation.layer !== undefined
+        ? requiredText(citation.layer, `${field}.evidence[${citationIndex}].layer`, { singleLine: true })
+        : "";
       evidence.push({ ...verified, layer });
     }
     citations += evidence.length;
@@ -919,104 +905,28 @@ function reportBaseName(role, stage) {
 }
 
 async function saveReport(root, report, toolVersion) {
-  const directory = join(root, reportDirectory);
-  await mkdir(directory, { recursive: true });
-  if (!(await lstat(directory)).isDirectory()) {
-    throw new Error(`${reportDirectory} must be a regular directory in the project root.`);
-  }
   const base = report.artifactBase ?? reportBaseName(report.role, report.stage);
-  // drill 页只在完整版产出；v1、card、brief、improve 都不带。
-  const hasDrill = Boolean(report.drillHtml);
-  const hasInput = Boolean(report.inputJson);
-
-  for (let index = 1; ; index += 1) {
-    const suffix = index === 1 ? "" : `-${index}`;
-    const paths = {
-      markdownPath: join(directory, `${base}${suffix}.md`),
-      htmlPath: join(directory, `${base}${suffix}.html`),
-      ...(hasDrill ? { drillPath: join(directory, `${base}${suffix}.drill.html`) } : {}),
-      ...(hasInput ? { inputPath: join(directory, `${base}${suffix}.input.json`) } : {}),
-      receiptPath: join(directory, `${base}${suffix}.receipt.json`),
-    };
-    const reserved = [];
-    try {
-      for (const path of Object.values(paths)) {
-        reserved.push({ path, file: await open(path, "wx") });
-      }
-    } catch (error) {
-      await Promise.allSettled(reserved.map(({ file }) => file.close()));
-      await Promise.allSettled(reserved.map(({ path }) => unlink(path)));
-      if (error.code === "EEXIST") continue;
-      throw error;
-    }
-    try {
-      const receipt = buildReceipt({ root, report, toolVersion, paths });
-      const receiptContent = `${JSON.stringify(receipt, null, 2)}\n`;
-      await reserved[0].file.writeFile(report.markdown, "utf8");
-      await reserved[1].file.writeFile(report.html, "utf8");
-      let next = 2;
-      if (hasDrill) {
-        await reserved[next].file.writeFile(report.drillHtml, "utf8");
-        next += 1;
-      }
-      if (hasInput) {
-        await reserved[next].file.writeFile(report.inputJson, "utf8");
-        next += 1;
-      }
-      await reserved[next].file.writeFile(receiptContent, "utf8");
-      await Promise.allSettled(reserved.map(({ file }) => file.close()));
-      return {
-        path: paths.markdownPath,
-        htmlPath: paths.htmlPath,
-        ...(paths.drillPath ? { drillPath: paths.drillPath } : {}),
-        ...(paths.inputPath ? { inputPath: paths.inputPath } : {}),
-        receiptPath: paths.receiptPath,
-        receipt,
-      };
-    } catch (error) {
-      await Promise.allSettled(reserved.map(({ file }) => file.close()));
-      await Promise.allSettled(reserved.map(({ path }) => unlink(path)));
-      throw error;
-    }
-  }
+  const extensions = {
+    markdownPath: ".md",
+    htmlPath: ".html",
+    ...(report.drillHtml ? { drillPath: ".drill.html" } : {}),
+    ...(report.inputJson ? { inputPath: ".input.json" } : {}),
+    receiptPath: ".receipt.json",
+  };
+  const { markdownPath, ...paths } = await publishArtifacts(root, base, extensions, (finalPaths) => ({
+    markdownPath: report.markdown,
+    htmlPath: report.html,
+    drillPath: report.drillHtml,
+    inputPath: report.inputJson,
+    receiptPath: `${JSON.stringify(buildReceipt({ root, report, toolVersion, paths: finalPaths }), null, 2)}\n`,
+  }));
+  return { path: markdownPath, ...paths };
 }
 
 // 对比报告只落 Markdown 与 HTML 两份：它是派生视图，不是可回执校验的原始报告。
 async function saveComparison(root, comparison, markdown, html) {
-  const directory = join(root, reportDirectory);
-  await mkdir(directory, { recursive: true });
-  if (!(await lstat(directory)).isDirectory()) {
-    throw new Error(`${reportDirectory} must be a regular directory in the project root.`);
-  }
   const base = reportBaseName(comparison.after.role || comparison.before.role, "compare");
-  for (let index = 1; ; index += 1) {
-    const suffix = index === 1 ? "" : `-${index}`;
-    const paths = {
-      markdownPath: join(directory, `${base}${suffix}.md`),
-      htmlPath: join(directory, `${base}${suffix}.html`),
-    };
-    const reserved = [];
-    try {
-      for (const path of Object.values(paths)) {
-        reserved.push({ path, file: await open(path, "wx") });
-      }
-    } catch (error) {
-      await Promise.allSettled(reserved.map(({ file }) => file.close()));
-      await Promise.allSettled(reserved.map(({ path }) => unlink(path)));
-      if (error.code === "EEXIST") continue;
-      throw error;
-    }
-    try {
-      await reserved[0].file.writeFile(markdown, "utf8");
-      await reserved[1].file.writeFile(html, "utf8");
-      await Promise.allSettled(reserved.map(({ file }) => file.close()));
-      return { path: paths.markdownPath, htmlPath: paths.htmlPath };
-    } catch (error) {
-      await Promise.allSettled(reserved.map(({ file }) => file.close()));
-      await Promise.allSettled(reserved.map(({ path }) => unlink(path)));
-      throw error;
-    }
-  }
+  return publishArtifacts(root, base, { path: ".md", htmlPath: ".html" }, () => ({ path: markdown, htmlPath: html }));
 }
 
 // ---------------------------------------------------------------------------
@@ -1044,26 +954,53 @@ function summarizeBucket(bucket) {
   return gaps ? `${evidenced}/${bucket.total}（缺 ${gaps}）` : `${evidenced}/${bucket.total}`;
 }
 
-// 列表只读回执，不读源码：想确认引用是否还对得上，用 verify --check-sources。
+const listedArtifacts = ["markdown", "drill", "input"];
+const artifactStatusLabels = {
+  present: "存在",
+  missing: "已丢失",
+  "not-generated": "未生成",
+  "invalid-path": "路径无效",
+  outside: "路径越界",
+  "not-file": "非文件",
+  unreadable: "无法访问",
+};
+
+// 列表只核对产物是否存在。源码和产物内容由 verify 校验。
 async function listReceipts(root) {
   const directory = join(root, reportDirectory);
   let entries;
   try {
-    entries = await readdir(directory);
+    if (!(await lstat(directory)).isDirectory()) {
+      throw new Error(`${reportDirectory} must be a regular directory in the project root.`);
+    }
+    entries = await readdir(directory, { withFileTypes: true });
   } catch (error) {
-    if (error.code === "ENOENT") return [];
+    if (error.code === "ENOENT") return { reports: [], pending: [] };
     throw error;
   }
   const rows = [];
-  for (const name of entries.filter((entry) => entry.endsWith(".receipt.json")).sort()) {
-    const path = join(directory, name);
+  const names = entries.map(({ name }) => name).filter((name) => name.endsWith(".receipt.json")).sort();
+  for (const name of names) {
+    const receiptPath = `${reportDirectory}/${name}`;
     try {
-      const receipt = JSON.parse(normalizeLines(await readFile(path, "utf8")));
+      const file = await resolveArtifactFile(root, receiptPath);
+      if (file.status !== "present") throw new Error(`Receipt file is unavailable (${file.status}).`);
+      const receipt = JSON.parse(normalizeLines(await readFile(file.resolved, "utf8")));
       const items = Array.isArray(receipt.jd?.items) ? receipt.jd.items : [];
       const must = receipt.coverage?.must ?? bucketFromLevels(items.filter((item) => item.priority === "must"));
       const plus = receipt.coverage?.plus ?? bucketFromLevels(items.filter((item) => item.priority === "plus"));
+      const artifacts = {};
+      const artifactStatus = {};
+      for (const kind of listedArtifacts) {
+        const artifact = receipt.artifacts?.[kind];
+        const status = artifact === undefined
+          ? "not-generated"
+          : (await resolveArtifactFile(root, artifact?.path)).status;
+        artifacts[kind] = status === "present" ? artifact.path : "";
+        artifactStatus[kind] = status;
+      }
       rows.push({
-        receipt: relative(root, path).split(sep).join("/"),
+        receipt: receiptPath,
         generatedAt: receipt.generatedAt ?? "",
         role: receipt.role ?? "",
         project: receipt.project?.name ?? "",
@@ -1075,28 +1012,39 @@ async function listReceipts(root) {
         warnings: receipt.quality?.warnings?.length ?? 0,
         git: receipt.git?.head ?? "",
         dirty: receipt.git?.dirty ?? 0,
-        markdown: receipt.artifacts?.markdown?.path ?? "",
-        drill: receipt.artifacts?.drill?.path ?? "",
-        input: receipt.artifacts?.input?.path ?? "",
+        ...artifacts,
+        artifactStatus,
       });
     } catch (error) {
-      rows.push({ receipt: relative(root, path).split(sep).join("/"), error: error.message });
+      rows.push({ receipt: receiptPath, error: error.message });
     }
   }
-  return rows.sort((a, b) => String(b.generatedAt).localeCompare(String(a.generatedAt)));
+  const pending = entries.filter((entry) => entry.isDirectory() && entry.name.startsWith(stagingPrefix))
+    .map(({ name }) => `${reportDirectory}/${name}`).sort();
+  return {
+    reports: rows.sort((a, b) => String(b.generatedAt).localeCompare(String(a.generatedAt))),
+    pending,
+  };
 }
 
-function renderListMarkdown(rows) {
-  if (!rows.length) return "目录里还没有回执。先跑一次 `write --quality strict`。\n";
-  const lines = [
-    "| 时间 | 岗位 | 项目 | 阶段 | 必备 | 加分 | 亮点 | 门禁 |",
-    "| --- | --- | --- | --- | --- | --- | --- | --- |",
-    ...rows.map((row) => (row.error
-      ? `| — | （无法读取） | — | — | — | — | — | ${row.error} |`
-      : `| ${row.generatedAt.slice(0, 16).replace("T", " ")} | ${row.role} | ${row.project || "—"} | ${row.stage} | ${row.must} | ${row.plus} | ${row.highlights} | ${row.quality}${row.warnings ? `（${row.warnings} 条提示）` : ""} |`)),
+function renderListMarkdown(rows, pending) {
+  const lines = rows.length ? [
+    "| 时间 | 岗位 | 项目 | 阶段 | 必备 | 加分 | 亮点 | 门禁 | 正文 | 练习页 | 输入快照 |",
+    "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+    ...rows.map((row) => {
+      if (row.error) return `| — | （无法读取） | — | — | — | — | — | ${markdownText(row.error)} | — | — | — |`;
+      const statusCells = listedArtifacts.map((kind) => artifactStatusLabels[row.artifactStatus[kind]]);
+      const quality = `${row.quality}${row.warnings ? `（${row.warnings} 条提示）` : ""}`;
+      const cells = [row.generatedAt.slice(0, 16).replace("T", " "), row.role, row.project || "—",
+        row.stage, row.must, row.plus, row.highlights, quality, ...statusCells];
+      return `| ${cells.map((value) => markdownText(String(value))).join(" | ")} |`;
+    }),
     "",
-    "> 列表只读回执，不重新核对源码；确认引用是否仍然有效用 `verify --check-sources --fail-on-stale`。",
-  ];
+    "> 列表只读回执和产物的文件状态。确认引用是否仍然有效用 `verify --check-sources --fail-on-stale`。",
+  ] : ["目录里还没有回执。先跑一次 `write --quality strict`。"];
+  if (pending.length) {
+    lines.push("", "暂存目录（可能仍在写入）", "", ...pending.map((path) => `- ${markdownCode(path)}`));
+  }
   return `${lines.join("\n")}\n`;
 }
 
@@ -1288,12 +1236,12 @@ async function main([command, ...args]) {
     }
     const root = await realpath(values.root);
     if (!(await stat(root)).isDirectory()) throw new Error("--root must point to a project directory.");
-    const rows = await listReceipts(root);
+    const { reports, pending } = await listReceipts(root);
     if (format === "markdown") {
-      process.stdout.write(renderListMarkdown(rows));
+      process.stdout.write(renderListMarkdown(reports, pending));
       return;
     }
-    console.log(JSON.stringify({ ok: true, directory: reportDirectory, count: rows.length, reports: rows }));
+    console.log(JSON.stringify({ ok: true, directory: reportDirectory, count: reports.length, reports, pending }));
     return;
   }
   if (command === "baseline") {
@@ -1346,6 +1294,9 @@ async function main([command, ...args]) {
     return;
   }
   if (command !== "check" && command !== "write") throw new Error(usage);
+  // A parse error can occur before parseArgs reaches the flag. Ignore tokens after the option terminator.
+  const optionEnd = args.indexOf("--");
+  jsonErrorsEnabled = (optionEnd === -1 ? args : args.slice(0, optionEnd)).includes("--json-errors");
   const { values } = parseArgs({
     args,
     options: {
@@ -1358,7 +1309,6 @@ async function main([command, ...args]) {
       "json-errors": { type: "boolean" },
     },
   });
-  jsonErrorsEnabled = values["json-errors"] === true;
   if (!values.root || !values.input) throw new Error(usage);
   const profile = values.quality ?? "standard";
   if (profile !== "standard" && profile !== "strict") {
