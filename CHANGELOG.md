@@ -6,6 +6,8 @@ All notable changes to this project are documented in this file.
 
 ### Changed
 
+- 主打亮点的每道主问题在 strict 下必须写 `whenUnknown`（其他匹配点只警告）：面试官最先问的题答不上来时，整套讲稿就断了。`whenUnknown` 与追问树同口径渲染。
+- 完整版 `write` 从三个产物变成四个（多一个 `-drill.html`），回执的 `artifacts` 增加 `drill`，`verify` 一并校验；老回执没有该项时跳过而不是判失败。
 - v2 evidence now declares a layer (`entry` / `implementation` / `integration` / `runtime`) and the match level is validated against it: `verified` needs implementation plus integration or runtime, `partial` needs implementation, and an entry-only citation can no longer be reported as 已证实. The booking example was corrected accordingly (JD-01 verified with entry + handler + router mounting, JD-02 partial because nothing shows the schema applied) and a `server.mjs` fixture was added for the wiring evidence.
 - 「不要主动展开」（`avoid`）与「被问到要如实说明」（`gaps`）正式分开：之前两者被并成「不要讲的点」，同一句话在一处叫你别说、在另一处叫你主动披露。`gaps` 现在只出现在待核实事项（速查卡里单列一节）。岗位基准的标签不再在报告里重复两次，决策卡也不再和 `gaps` 重复。
 - `--stage card` no longer renders the full drill-down: the card stays a one-screen preview of conclusion, requirement table and gaps.
@@ -15,6 +17,15 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- `knowledgeMap`: 按索引 / 事务隔离 / 锁 / 缓存 / MQ 五类生成的「八股/知识地图」。每个主题标注本项目证据深度（已证实 / 部分证实 / 未证实），没有证据的主题在报告里明说「通用八股」；五类缺哪类必须在 `gaps` 里交代，否则 `practice` 门禁拦截。
+- `-drill.html` 交互式练习页（仅完整版）：主问题、追问树、知识地图题摊平成卡片，默认遮答案，自评「会 / 模糊 / 不会」存在浏览器 `localStorage`，支持状态/题型筛选、进度统计和一键重置。单文件、零外部请求。
+- 追问树支持 2–3 层：`followups[].parentFollowup` 指向前一条追问，报告按父子顺序缩进并标 `L2`/`L3`；第四层和指向自身/后续条目会报错。
+- 每档讲稿显示预计时长与字数（中文按 240 字/分钟），5 分钟分段稿逐段标注；超出目标时长 20% 在 `practice` 门禁提示。
+- `roleFit`: 项目优先的「这个项目适合投什么岗」，`strong` 必须有实现层证据，`weak` 用来明确劝退。
+- `targets`: 多 JD 对比。每个目标带自己的要求清单，与当前 JD 共用同一份证据索引判级，输出覆盖度对比表与必备缺口。
+- `portfolio`: 多项目 portfolio 汇总，标注「其他项目未在本仓库核对源码」。
+- `compare` 子命令：读两份回执，输出必备/加分项的层级变化（提升/下降/新增/移除）、覆盖数、亮点增减、证据量与「仍未解决」，产物带 `-compare` 后缀。回执因此新增 `jd`/`coverage`/`highlights`/`project` 快照。
+- `practice` 门禁：主打亮点主问题缺 `whenUnknown`、知识地图缺核心主题在 strict 下报错；追问树只有一层、讲稿超时、没填知识地图只警告。
 - `--format markdown` on `check` prints the rendered report body, so chat-only delivery uses the same bytes the gates approved instead of re-rendering.
 - `--include-excerpts` embeds 1–3 validated source lines per citation (Markdown fences, collapsible HTML details). Off by default; when on, the report carries source code and should be reviewed before sharing.
 - The five-minute script can be a segmented object (`opening`/`implementation`/`tradeoffs`/`limits`/`verification`) so it can be rehearsed piece by piece; the plain string stays supported and `trigger` may sit in any segment.

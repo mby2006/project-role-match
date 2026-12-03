@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   buildV2Data, formatBulletProvenance, validateV2Input,
 } from "../project-role-match/bin/report-v2.mjs";
+import { orderFollowups } from "../project-role-match/bin/report-followups.mjs";
 
 const example = JSON.parse(readFileSync(
   new URL("../examples/booking-interviewpack-report.json", import.meta.url),
@@ -280,6 +281,72 @@ const invalidInputs = [
     mutate: (input) => { input.matches[0].resumeBullets[0].result = "重复预约从 3 次/日降到 0"; },
     error: /matches\[0\]\.resumeBullets\[0\]\.result must be omitted when layer is "source"/,
   },
+  {
+    name: "a followup nested deeper than three levels",
+    mutate: (input) => {
+      const followups = input.matches[0].followups;
+      followups.push({ parentFollowup: followups.length - 1, question: "那再往下问一层？", answer: "树只到第三层。" });
+    },
+    error: /nests 4 levels deep; the followup tree supports at most 3 levels/,
+  },
+  {
+    name: "a followup whose parent is itself",
+    mutate: (input) => { input.matches[0].followups[0].parentFollowup = 0; },
+    error: /matches\[0\]\.followups\[0\]\.parentFollowup must reference an earlier followup index/,
+  },
+  {
+    name: "a knowledge topic with an unknown category",
+    mutate: (input) => { input.knowledgeMap[0].category = "dns"; },
+    error: /knowledgeMap\[0\]\.category must be one of/,
+  },
+  {
+    name: "a duplicate knowledge topic",
+    mutate: (input) => { input.knowledgeMap.push(structuredClone(input.knowledgeMap[0])); },
+    error: /knowledgeMap\[5\]\.topic duplicates/,
+  },
+  {
+    name: "an unverified knowledge topic without a gap note",
+    mutate: (input) => { delete input.knowledgeMap[2].note; },
+    error: /knowledgeMap\[2\]\.note is required when level is "unverified"/,
+  },
+  {
+    name: "a verified knowledge topic backed only by its entry line",
+    mutate: (input) => {
+      input.knowledgeMap[0].level = "verified";
+      input.knowledgeMap[0].evidenceRefs = ["bookings.mjs:2"];
+    },
+    error: /knowledgeMap\[0\]\.level is "verified" but its evidenceRefs contain no "implementation" layer citation/,
+  },
+  {
+    name: "a strong role fit without implementation evidence",
+    mutate: (input) => { input.roleFit.roles[0].evidenceRefs = ["bookings.mjs:2"]; },
+    error: /roleFit\.roles\[0\]\.fit is "strong" but evidenceRefs contain no "implementation" layer citation/,
+  },
+  {
+    name: "a medium role fit without any evidence",
+    mutate: (input) => { input.roleFit.roles[1].evidenceRefs = []; },
+    error: /roleFit\.roles\[1\]\.evidenceRefs requires at least one source evidence reference for fit "medium"/,
+  },
+  {
+    name: "a duplicate requirement id inside one comparison target",
+    mutate: (input) => { input.targets[0].items[1].id = input.targets[0].items[0].id; },
+    error: /targets\[0\]\.items\[1\]\.id duplicates/,
+  },
+  {
+    name: "a comparison target citing an unknown source",
+    mutate: (input) => { input.targets[0].items[0].evidenceRefs = ["missing.mjs:9"]; },
+    error: /targets\[0\]\.items\[0\]\.evidenceRefs\[0\] references unknown id/,
+  },
+  {
+    name: "a comparison target with a hand-set status",
+    mutate: (input) => { input.targets[1].items[0].status = "已证实"; },
+    error: /targets\[1\]\.items\[0\]\.status must not be hand-set/,
+  },
+  {
+    name: "a duplicate portfolio project name",
+    mutate: (input) => { input.portfolio.projects.push(structuredClone(input.portfolio.projects[0])); },
+    error: /portfolio\.projects\[2\]\.name duplicates/,
+  },
 ];
 
 for (const { name, mutate, error } of invalidInputs) {
@@ -390,4 +457,49 @@ test("formatBulletProvenance falls back to the confirmed entry for unquoted uplo
 
 test("formatBulletProvenance returns an empty list when there are no sources", () => {
   assert.deepEqual(formatBulletProvenance({ metrics: [], contributions: [] }), []);
+});
+
+test("v2 normalizes a followup tree down to the third level", () => {
+  const validated = validateV2Input(structuredClone(example), report);
+  const followups = validated.deliverables[0].followups;
+  assert.deepEqual(followups.map(({ depth }) => depth), [1, 1, 2, 3]);
+  // 子追问继承祖先的主问题下标，旧渲染逻辑不用改；承接文案换成上一条追问。
+  assert.equal(followups[2].parentFollowup, 0);
+  assert.equal(followups[2].parentIndex, 0);
+  assert.equal(followups[3].parentQuestion, followups[2].question);
+});
+
+test("v2 assembles the knowledge map with the five core categories", () => {
+  const validated = validateV2Input(structuredClone(example), report);
+  assert.deepEqual(validated.knowledgeMap.map(({ category }) => category), [
+    "index", "transaction", "lock", "cache", "mq",
+  ]);
+  assert.ok(validated.knowledgeCoverage.every(({ covered }) => covered));
+  assert.deepEqual(validated.knowledgeMap.map(({ status }) => status), [
+    "部分证实", "部分证实", "未证实", "未证实", "未证实",
+  ]);
+});
+
+test("v2 assembles role fit, comparison targets and the portfolio", () => {
+  const validated = validateV2Input(structuredClone(example), report);
+  assert.deepEqual(validated.roleFit.roles.map(({ fitLabel }) => fitLabel), ["强", "中", "弱"]);
+  assert.deepEqual(validated.targets.map(({ id }) => id), ["T1", "T2"]);
+  // 对比目标的覆盖度按自己的 items 聚合，不借用当前 JD 的分级。
+  assert.deepEqual(validated.targets[0].coverage.must, {
+    total: 2, verified: 1, partial: 0, unverified: 1, "not-implemented": 0,
+  });
+  assert.equal(validated.portfolio.projects.length, 2);
+  assert.deepEqual(validated.portfolio.projects[0].bestFor, ["Java 后端", "校招后端"]);
+});
+
+test("orderFollowups returns a pre-order tree and keeps the original indexes", () => {
+  const followups = [
+    { question: "A", depth: 1, parentFollowup: null },
+    { question: "B", depth: 1, parentFollowup: null },
+    { question: "A-1", depth: 2, parentFollowup: 0 },
+    { question: "A-1-1", depth: 3, parentFollowup: 2 },
+  ];
+  assert.deepEqual(orderFollowups(followups).map(({ question, index }) => `${question}#${index}`), [
+    "A#0", "A-1#2", "A-1-1#3", "B#1",
+  ]);
 });

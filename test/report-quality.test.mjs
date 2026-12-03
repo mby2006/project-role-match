@@ -13,9 +13,9 @@ function qualityFixture() {
         category: "C",
         analysis: { flow: "f", tradeoffs: "t", limits: "l" },
         questions: [
-          { question: "Q1", answer: "A1" },
-          { question: "Q2", answer: "A2" },
-          { question: "Q3", answer: "A3" },
+          { question: "Q1", answer: "A1", whenUnknown: "不会时先讲结论" },
+          { question: "Q2", answer: "A2", whenUnknown: "不会时先讲结论" },
+          { question: "Q3", answer: "A3", whenUnknown: "不会时先讲结论" },
         ],
         evidence: [citation, { path: "a.mjs", startLine: 2 }],
       }],
@@ -26,6 +26,11 @@ function qualityFixture() {
 }
 
 function v2Fixture(profile) {
+  const coverage = ["index", "transaction", "lock", "cache", "mq"].map((category) => ({
+    category,
+    label: category,
+    covered: true,
+  }));
   return {
     ...qualityFixture(),
     profile,
@@ -34,6 +39,9 @@ function v2Fixture(profile) {
       jdItems: [{ id: "JD-1", level: "verified", refs: [citation], note: "" }],
       decision: { highlights: ["A"] },
       deliverablesByTitle: new Map([["A", { resumeBullets: [{}], followups: [{}] }]]),
+      // 练面试门禁要看「主问题有没有兜底」和「五类八股有没有交代」，夹具给齐，负向用例才只命中目标错误。
+      knowledgeMap: coverage.map(({ category, label }) => ({ category, label, questions: [] })),
+      knowledgeCoverage: coverage,
     },
   };
 }
@@ -52,16 +60,26 @@ test("v1 quality evaluates only structure, questions and coverage", () => {
   assert.deepEqual(quality.warnings, []);
 });
 
-test("v2 strict quality passes all five gates and checks the JD item and highlight", () => {
+test("v2 strict quality passes every gate and checks the JD item and highlight", () => {
   const quality = evaluateReportQuality(v2Fixture("strict"));
 
   assert.equal(quality.ok, true);
   assert.deepEqual(quality.gates.map(({ id }) => id), [
-    "structure", "questions", "coverage", "jd-evidence", "deliverables",
+    "structure", "questions", "coverage", "jd-evidence", "deliverables", "practice",
   ]);
   assert.deepEqual(quality.gates.slice(3), [
     { id: "jd-evidence", status: "pass", checked: 1, total: 1, issues: [] },
     { id: "deliverables", status: "pass", checked: 1, total: 1, issues: [] },
+    {
+      id: "practice",
+      status: "pass",
+      checked: 3,
+      total: 3,
+      whenUnknown: { answered: 3, total: 3 },
+      followupDepth: { max: 1, nestedHighlights: 0 },
+      knowledge: { topics: 5, covered: 5, missing: [] },
+      issues: [],
+    },
   ]);
   assert.deepEqual(quality.errors, []);
   assert.deepEqual(quality.warnings, []);

@@ -22,6 +22,54 @@
     ],
     "gaps": 1
   },
+  "jd": {
+    "source": "role-baseline",
+    "label": "Java 后端通用岗位画像（AI 生成，非用户提供的 JD，待核对）",
+    "items": [
+      {
+        "id": "JD-01",
+        "text": "具备接口设计与请求处理能力",
+        "priority": "must",
+        "level": "verified"
+      },
+      {
+        "id": "JD-02",
+        "text": "掌握数据库约束与数据一致性",
+        "priority": "must",
+        "level": "partial"
+      },
+      {
+        "id": "JD-03",
+        "text": "具备高并发写入与压测经验",
+        "priority": "plus",
+        "level": "unverified"
+      }
+    ]
+  },
+  "coverage": {
+    "must": {
+      "total": 2,
+      "verified": 1,
+      "partial": 1,
+      "unverified": 0,
+      "not-implemented": 0
+    },
+    "plus": {
+      "total": 1,
+      "verified": 0,
+      "partial": 0,
+      "unverified": 1,
+      "not-implemented": 0
+    }
+  },
+  "highlights": [
+    "防止重复预约"
+  ],
+  "project": {
+    "name": "预约样例 bookings",
+    "role": "后端开发（独立完成）",
+    "period": "2026.03–2026.06"
+  },
   "sources": [
     {
       "path": "bookings.mjs",
@@ -106,6 +154,38 @@
         "checked": 1,
         "total": 1,
         "issues": []
+      },
+      {
+        "id": "resume",
+        "status": "pass",
+        "checked": 2,
+        "total": 2,
+        "mustKeywords": {
+          "covered": 3,
+          "total": 3,
+          "unconfigured": 0
+        },
+        "issues": []
+      },
+      {
+        "id": "practice",
+        "status": "pass",
+        "checked": 3,
+        "total": 3,
+        "whenUnknown": {
+          "answered": 3,
+          "total": 3
+        },
+        "followupDepth": {
+          "max": 3,
+          "nestedHighlights": 1
+        },
+        "knowledge": {
+          "topics": 5,
+          "covered": 5,
+          "missing": []
+        },
+        "issues": []
       }
     ],
     "errors": [],
@@ -114,13 +194,18 @@
   "artifacts": {
     "markdown": {
       "path": ".project-role-match/<date>-Java-后端工程师.md",
-      "sha256": "c420d3038c6f4bb446eaa440202784414b2fb90f7a3badbf20dee43e42753a6a",
-      "bytes": 11567
+      "sha256": "05624ddf6284e86966d2fefd62ee646cc8c3a82e0bb459ab157de685ea365614",
+      "bytes": 23914
     },
     "html": {
       "path": ".project-role-match/<date>-Java-后端工程师.html",
-      "sha256": "f199490e9580ffa0f26e99f0af0121222a6d8272691b25f435b648f60d6f3e8f",
-      "bytes": 39212
+      "sha256": "1ad9be9de44a544dcbbeeefa344868f53b6c7962e061436b36c1f177999817fc",
+      "bytes": 62187
+    },
+    "drill": {
+      "path": ".project-role-match/<date>-Java-后端工程师.drill.html",
+      "sha256": "bdbc8068766e6a790aa919a9dfe1182c40f4843dbc386bd09f625a406690adeb",
+      "bytes": 27733
     }
   }
 }

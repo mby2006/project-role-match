@@ -1,6 +1,6 @@
 # Project Role Match
 
-把手上的项目源码对照目标岗位或招聘 JD，产出一份可直接用于投递和技术面试的**证据化作战包**：30 秒决策卡、岗位要求逐条对照、可复制的简历 bullet、1/3/5 分钟讲稿与追问树。每条说法附源码引用，未被证实的个人贡献、量化成绩与运行效果只列为待核实，不代写。
+把手上的项目源码对照目标岗位或招聘 JD，产出一份可直接用于投递和技术面试的**证据化作战包**：30 秒决策卡、岗位要求逐条对照、可复制的简历 bullet、1/3/5 分钟讲稿与追问树，以及按项目证据生成的**八股/知识地图**和**交互式练习页**。还能反过来回答「这个项目适合投什么岗」、横向对比多个 JD 与多个项目、比较两次报告的进步。每条说法附源码引用，未被证实的个人贡献、量化成绩与运行效果只列为待核实，不代写。
 
 输入 JSON 顶层 `schemaVersion` 控制报告形态：`"2"`（推荐）生成上述作战包；缺省或 `"1"` 生成旧版「岗位匹配总览 → 知识点详解 → 待核实」源码报告，仅为兼容历史输入保留。只有岗位名称、没有 JD 时也能用：技能会生成一份标注为「AI 生成的通用岗位画像」的基准逐条对照，并提示补充真实 JD 复核。
 
@@ -12,7 +12,7 @@
 
 > 用 project-role-match 分析当前项目。我想投后端开发岗，请根据源码找出最适合在面试里讲的亮点，把报告保存到项目里。
 
-有 JD 时直接贴原文。Claude Code 也可以用 `/project-role-match`，Codex 可以用 `$project-role-match`。报告默认保存到目标项目的 `.project-role-match/YYYY-MM-DD-岗位.md`、同名 `.html` 和 `.receipt.json` 门禁回执，同日同岗位重复分析时三者追加同一序号。HTML 是可直接打开的独立文件，不依赖网络，支持浅色/深色主题和折叠问答。报告里的相对源码链接可以随项目一起移动。
+有 JD 时直接贴原文。Claude Code 也可以用 `/project-role-match`，Codex 可以用 `$project-role-match`。报告默认保存到目标项目的 `.project-role-match/YYYY-MM-DD-岗位.md`、同名 `.html`、`.receipt.json` 门禁回执，完整版还会多一个同名的 `.drill.html` 练习页；同日同岗位重复分析时所有产物追加同一序号。HTML 是可直接打开的独立文件，不依赖网络，支持浅色/深色主题和折叠问答。报告里的相对源码链接可以随项目一起移动。
 
 ### 直接读取 Skill
 
@@ -53,6 +53,29 @@ npm test
 
 `check` 与 `write` 使用同样的引用检查和质量门禁。`check` 只返回检查结果，`write` 额外生成同名 `.md`、`.html` 和 `.receipt.json` 并返回三个文件路径，`verify` 用回执复核产物是否被改动。**纯聊天交付时用 `check --format markdown` 直接拿报告正文**，不必自己重渲染；**`--include-excerpts`** 让每条引用附带 1–3 行已核对摘录（Markdown 围栏、HTML 折叠），默认关闭——打开后报告内嵌源码，分享前先确认没有凭据。加 `--json-errors` 时，失败信息以 `{"ok":false,"code","field","message"}` 的 JSON 写到 stderr，`field` 直接给出出错的字段路径（如 `matches[0].pitch`），便于程序化修补；不加则是人类可读文本加一行中文指引。输入字段说明见 [报告输入格式](project-role-match/references/report-input.md)。
 
+要优先补齐项目缺口时，用 `--stage improve` 单独生成补强计划。示例包含数据库迁移、并发压测和服务启动验证，每条都列出文件、改动、验证命令、指标、预计耗时和验收标准。
+
+```sh
+node project-role-match/bin/project-role-match.mjs write --root examples/booking --input examples/booking-interviewpack-report.json --stage improve --quality strict
+```
+
+## 练面试与选项目
+
+完整版报告多出两件事，都可以单独用：
+
+**练面试**：`knowledgeMap` 按索引、事务隔离、锁、缓存、MQ 五类整理「八股/知识地图」，每个主题都标清本项目是已证实、部分证实还是只有通用原理——没做过缓存就写「未证实」，页面上也只让你讲原理，不许往项目上靠。同一份数据会生成 `-drill.html`：题目默认遮住答案，自己讲一遍再点开对照，然后自评「会 / 模糊 / 不会」，进度存在浏览器本地，下次打开只练没过的；支持按状态和题型筛选、一键重置。追问树支持 2–3 层（`parentFollowup`），报告按父子顺序缩进并标 `L2`/`L3`；每档讲稿标题会显示**预计时长与字数**（中文按 240 字/分钟），超目标 20% 会提示。
+
+**选项目 / 多岗位**：`roleFit` 回答「这个项目适合投什么岗」，`strong` 必须有实现层证据；`targets` 把多个 JD 放在同一份证据上逐条判级，输出覆盖度对比表；`portfolio` 汇总多个项目，回答「简历先放哪个、哪个配哪个方向」。这三块只汇总，不跨仓库核对源码，报告里会写明边界。
+
+改完项目想确认进步时用 `compare`：它读两份回执里记录的逐条结论，给出必备/加分项的层级变化、亮点增减与仍未解决的项。
+
+```sh
+node project-role-match/bin/project-role-match.mjs compare \
+  --root examples/booking \
+  --before .project-role-match/2026-11-20-Java-后端工程师.receipt.json \
+  --after  .project-role-match/2026-12-03-Java-后端工程师.receipt.json
+```
+
 ## 示例
 
 | 目录 | 目标岗位 | 演示内容 |
@@ -60,7 +83,7 @@ npm test
 | `examples/booking` | 后端开发 | 数据库唯一约束、重复请求处理和返回已有记录 |
 | `examples/search` | 前端开发 | 输入防抖、AbortController 请求取消、组合框可访问性 |
 | `examples/rag` | AI 应用开发 | 重叠切分、检索阈值、模型调用重试和离线评测 |
-| `examples/booking` + `booking-interviewpack-report.json` | Java 后端工程师（无 JD） | schemaVersion 2 作战包：通用岗位画像、逐条对照、简历 bullet、分时长讲稿与追问树 |
+| `examples/booking` + `booking-interviewpack-report.json` | Java 后端工程师（无 JD） | schemaVersion 2 作战包：通用岗位画像、逐条对照、简历 bullet、分时长讲稿与三层追问树、岗位适配/多 JD 对比/portfolio、五类八股地图与练习页 |
 
 每个目录包含可引用的源码，仓库根目录有对应的 `*-report.json` 报告输入。前三套是旧版（`=1`）示例，第四套是 `=2` 作战包示例（只有岗位名称、无 JD），四套都通过 strict 门禁并各有 Markdown、HTML 和回执的 golden 基线。换一个示例试跑：
 
@@ -95,17 +118,21 @@ node project-role-match/bin/project-role-match.mjs write --root examples/booking
 
 Markdown 报告的**决策卡置顶**（标题下一行只放项目名与版本），岗位基准与检查范围后置，开头给一行目录；JD 下钻用 `###` 条目 + `####` 小标题，层级不再断档。v2 会自动把 git HEAD 与未提交改动数写进「版本」，非 git 仓库则跳过。**5 分钟讲稿支持分段**（`{ opening, implementation, tradeoffs, limits, verification }`：开场/实现/取舍/边界/验证），长稿建议分段练；整段字符串仍兼容。
 
-**简历项目经历（可直接复制）**放在「求职交付物」开头：项目名、角色/时间、技术栈、干净 bullet，来源/口径/原话下沉到折叠的「核查版」，HTML 带一键复制。项目信息来自可选的 `project` 对象（`name`/`kind`/`role`/`period`/`stack`/`repo`），Skill 会从 `package.json`、`pom.xml`、Git remote 自动读取填写，读不到就留空，不编造。
+**简历项目经历（可直接复制）**放在「求职交付物」开头。Markdown 纯文本块和 HTML 一键复制共用项目名称、类型、角色、时间、技术栈、仓库和 bullet。检查结果、来源与口径在复制块之外。把真实 JD 的必备关键词写入 `jd.items[].keywords`，报告会标出每个词命中的 bullet 编号和未覆盖项。写作检查会提示超出 20–80 字和以「负责」「参与」「使用」开头的条目。
+
+**补强清单**读取 `jd.items[].remediation` 以及 `gaps` 对象里的 `remediation`。完整版显示已填写的方案。独立的 `improve` 阶段要求每条部分证实、未证实、明确未实现的岗位要求，以及每条其他待核实事项都有方案。HTML 可逐项勾选，Markdown 以任务列表呈现。
 
 追问树的条目可以带 `trigger`——讲稿里会引出这个追问的原句片段。填了之后，报告会在讲稿对应位置标〔追问N〕、在该档讲稿下列出「可能被追问」清单，追问树里也标出打断点。`trigger` 必须逐字出现在某一档讲稿里，否则输入校验直接报错；不填则追问只留在追问树中。这让讲稿从「背一段独白」变成「知道哪儿会被打断、接哪条答案」。简历 bullet 的 `text`、`result`、讲稿正文、`matches[].interview` 或追问答案在归一化空白和大小写后命中 `candidate.avoid`，以及 `layer=source` 的 bullet 填写 `result`，都会在 standard 和 strict 下直接报错。`finding`（项目做法）不受此限——描述实现时可能需要提到该模块。
 
-v2 在四道通用 gate 之外追加 `jd-evidence` 和 `deliverables`：
+v2 按阶段启用 `jd-evidence`、`deliverables`、`resume` 和 `practice`。
 
 - 每条岗位要求必须有结论。`verified` / `partial` 须有源码证据，缺失时在输入校验阶段直接报错。`unverified` / `not-implemented` 须有源码证据或非空的 `note`，两者均缺失时 standard 给警告，strict 报错。
 - 每条主打亮点须有至少 2 处不同位置的源码证据，按 `path:startLine` 去重。证据不足时 standard 给警告，strict 报错。
 - 主打亮点缺少简历 bullet 或追问树时，standard 给警告允许写入，strict 报错。证据只有 1 处不算达标，strict 会拦下。
+- 有主打亮点的完整版记录 `resume` 门禁。已证实或部分证实的必备项缺少已声明的关键词时，standard 给警告，strict 报错。写作问题、未配置关键词和待补证据的缺词项均给提示。
+- `practice` 管练面试：主打亮点的主问题缺 `whenUnknown`、`knowledgeMap` 缺索引/事务隔离/锁/缓存/MQ 任一类且没在 `gaps` 说明，strict 报错；追问树只有一层、讲稿预计时长超出目标 20%、完全没填 `knowledgeMap` 只给警告。`checked`/`total` 统计有兜底说法的主问题数，另附 `whenUnknown`、`followupDepth`、`knowledge` 明细。
 
-每次 `write` 都会落盘 `<报告名>.receipt.json`，记录门禁状态、`errors`、`warnings`、统计摘要，以及 Markdown/HTML 的路径、SHA-256 和字节数。v1 记录四道 gate（引用、结构、追问、覆盖），v2 记录六道。下方是 v1 的回执示例，v2 在 `coverage` 之后追加 `jd-evidence` 和 `deliverables`。
+每次 `write` 都会落盘 `<报告名>.receipt.json`，记录门禁状态、`errors`、`warnings`、统计摘要、逐条岗位结论（`compare` 的数据源），以及 Markdown/HTML（完整版还有 drill 页）的路径、SHA-256 和字节数。下方是 v1 的回执示例。
 
 ```json
 {
@@ -139,20 +166,22 @@ v2 在四道通用 gate 之外追加 `jd-evidence` 和 `deliverables`：
 node project-role-match/bin/project-role-match.mjs verify --root "<项目根目录>" --receipt "<项目根目录>/.project-role-match/<报告名>.receipt.json"
 ```
 
-成功时返回两个产物的 `status: "match"`、预期/实际 SHA-256 和字节数；文件缺失、被修改、路径越界或 schema 不匹配时返回非零退出码并列出具体原因。
+成功时返回每个产物的 `status: "match"`、预期/实际 SHA-256 和字节数（老回执没有 drill 页就跳过）；文件缺失、被修改、路径越界或 schema 不匹配时返回非零退出码并列出具体原因。
 
 加上 `--check-sources` 会同时复核**源码是否还和报告对得上**：v2 回执里记录了每条引用的 `path`、行区间和摘录哈希，`verify` 用当前源码重算比对，输出 `sources.ok`、`checked` 和 `stale[]`（`mismatch` 行错位或内容被改、`missing` 文件已删、`outside` 越出项目）。这一项**只报告不阻断**，整体 `ok` 仍为 `true`，因为源码变动通常意味着该重跑报告，而不是报告被篡改。v1 回执不记录引用快照，会返回 `checked: 0` 和一条说明。
 
-两个产物的路径均须以 `.project-role-match/` 开头，解析后的文件也须位于项目根目录的该子目录下。
+所有产物的路径均须以 `.project-role-match/` 开头，解析后的文件也须位于项目根目录的该子目录下。
 
 ## 测试
 
-`npm test` 运行七组测试：
+`npm test` 运行九组测试：
 
 - `test/cli.test.mjs`：CLI 行为、安装后副本、引用校验、质量门禁、回执与 `verify`
 - `test/evidence.test.mjs`：v2 证据 ID 生成、证据索引合并与引用类型解析的纯函数单测
 - `test/report-v2.test.mjs`：直接测试 v2 输入校验、证据引用解析、交付物装配和来源标注
 - `test/report-quality.test.mjs`：直接测试 v1/v2 门禁、standard/strict 的分级与计数，以及非阻断警告
+- `test/drill.test.mjs`：练习页的题目抽取、两层/三层追问顺序、遮答案与本地进度、HTML 转义
+- `test/compare.test.mjs`：两次回执的层级变化、降级/移除识别、旧回执拒绝与双份渲染
 - `test/golden.test.mjs`：对 `booking`、`search`、`rag`、`booking-interviewpack` 四个示例重新生成报告，逐字节比对 Markdown/HTML，并比对规范化后的回执
 - `test/frozen.test.mjs`：用 `test/frozen-v1.json` 校验九件 v1 基线的 SHA-256，并测试刷新守卫
 - `test/metadata.test.mjs`：Skill 的 fallback 版本与 `package.json` 一致，`package.json` 的许可证与 `LICENSE` 一致

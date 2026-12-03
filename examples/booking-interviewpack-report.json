@@ -13,6 +13,7 @@
         "id": "JD-01",
         "text": "具备接口设计与请求处理能力",
         "priority": "must",
+        "keywords": ["预约接口", "参数化 SQL"],
         "level": "verified",
         "evidenceRefs": ["bookings.mjs:2", "bookings.mjs:3", "server.mjs:8"],
         "note": "路由注册、处理器取参与写库都读到，server.mjs 把该路由挂到 /api。"
@@ -21,9 +22,18 @@
         "id": "JD-02",
         "text": "掌握数据库约束与数据一致性",
         "priority": "must",
+        "keywords": ["唯一约束"],
         "level": "partial",
         "evidenceRefs": ["schema.sql:5", "bookings.mjs:6"],
-        "note": "建表定义与 ON CONFLICT 写入语句都在，但样例没有迁移脚本或数据库实例记录，无法证明该约束已在目标库生效。"
+        "note": "建表定义与 ON CONFLICT 写入语句都在，但样例没有迁移脚本或数据库实例记录，无法证明该约束已在目标库生效。",
+        "remediation": {
+          "files": ["migrations/001-bookings-user-slot-unique.sql", "test/bookings-migration.test.mjs"],
+          "changes": ["为既有表添加组合唯一约束迁移，遇到历史重复记录时中止并报告冲突键。", "用隔离 PostgreSQL 实例补迁移测试，覆盖无重复数据、存在重复数据和迁移后的重复写入。"],
+          "commands": ["node --test test/bookings-migration.test.mjs"],
+          "metrics": ["迁移前重复键数、迁移测试通过数、重复请求返回的不同 ID 数"],
+          "estimate": "半天",
+          "done": ["无重复数据的迁移成功，有重复数据时迁移失败且数据保持完整。", "迁移后同一用户和时段只生成一行，两次请求返回相同 ID。"]
+        }
       },
       {
         "id": "JD-03",
@@ -31,7 +41,15 @@
         "priority": "plus",
         "level": "unverified",
         "evidenceRefs": [],
-        "note": "样例未包含并发压测记录或基准数据。"
+        "note": "样例未包含并发压测记录或基准数据。",
+        "remediation": {
+          "files": ["test/bookings-load.test.mjs", "benchmarks/bookings.md"],
+          "changes": ["在隔离 PostgreSQL 环境并发发送预约请求，分别覆盖同一组合键的冲突写入和不同组合键的正常写入。"],
+          "commands": ["node --test test/bookings-load.test.mjs"],
+          "metrics": ["并发数、总请求数、吞吐量、P95 延迟、错误率和重复组合键数"],
+          "estimate": "1 天",
+          "done": ["在两档并发下各运行三轮，保存原始结果和数据库版本。", "冲突场景每组键仅保留一行，所有成功响应返回同一记录 ID。"]
+        }
       }
     ]
   },
@@ -66,6 +84,208 @@
     "stack": ["Node.js", "Express", "PostgreSQL"],
     "repo": "git@github.com:example/bookings.git"
   },
+  "roleFit": {
+    "note": "按本项目源码的证据强度判断：只有一条实现层证据的方向算「强」，只读到入口的算「中」。",
+    "roles": [
+      {
+        "role": "初级后端开发（CRUD 与数据一致性）",
+        "fit": "strong",
+        "why": "预约写入路径从入口一直读到建表约束与 ON CONFLICT 分支，能完整讲清一条写链路上的并发取舍。",
+        "gaps": ["没有缓存、MQ 等中间件实践", "缺并发压测记录"],
+        "evidenceRefs": ["bookings.mjs:3", "bookings.mjs:6", "schema.sql:5"]
+      },
+      {
+        "role": "后端开发实习 / 校招",
+        "fit": "medium",
+        "why": "接口注册与参数处理能对上实习 JD 的基本要求，但项目规模小，需要提前准备「怎么扩展」的答法。",
+        "gaps": ["缺少分层的业务模块"],
+        "evidenceRefs": ["bookings.mjs:2", "server.mjs:8"]
+      },
+      {
+        "role": "高并发 / 中间件方向",
+        "fit": "weak",
+        "why": "样例没有压测、连接池、缓存或消息队列相关代码，硬讲会被追问穿。",
+        "gaps": ["无并发压测与基准数据", "无缓存与 MQ 使用记录"]
+      }
+    ]
+  },
+  "targets": [
+    {
+      "id": "T1",
+      "label": "后端开发（校招 JD）",
+      "source": "user-provided",
+      "items": [
+        {
+          "id": "T1-01",
+          "text": "掌握数据库约束与事务",
+          "priority": "must",
+          "level": "verified",
+          "evidenceRefs": ["schema.sql:5", "bookings.mjs:6", "server.mjs:8"],
+          "note": "建表约束、冲突写入与路由挂载都读到。"
+        },
+        {
+          "id": "T1-02",
+          "text": "了解缓存设计与一致性",
+          "priority": "must",
+          "level": "unverified",
+          "evidenceRefs": [],
+          "note": "样例没有缓存层代码或配置。"
+        }
+      ]
+    },
+    {
+      "id": "T2",
+      "label": "AI 应用开发（AI 生成画像）",
+      "source": "role-baseline",
+      "verdict": "不建议主投：与项目证据基本不对口",
+      "items": [
+        {
+          "id": "T2-01",
+          "text": "具备检索增强生成（RAG）落地经验",
+          "priority": "must",
+          "level": "not-implemented",
+          "evidenceRefs": [],
+          "note": "样例没有向量检索、切分或模型调用代码。"
+        },
+        {
+          "id": "T2-02",
+          "text": "能设计接口与数据模型",
+          "priority": "plus",
+          "level": "partial",
+          "evidenceRefs": ["bookings.mjs:3", "schema.sql:5"],
+          "note": "有接口与建表，但模型很薄，没有完整的领域建模。"
+        }
+      ]
+    }
+  ],
+  "portfolio": {
+    "note": "三个项目按「先讲哪个」排序；除当前项目外都是汇总信息。",
+    "projects": [
+      {
+        "name": "选课系统 course-sys",
+        "role": "后端开发",
+        "period": "2025.10–2025.12",
+        "headline": "用乐观锁处理选课超卖，接口层做限流。",
+        "stack": ["Java", "Spring Boot", "MySQL", "Redis"],
+        "bestFor": ["Java 后端", "校招后端"],
+        "note": "未在本仓库核对源码，投递前单独跑一遍报告。"
+      },
+      {
+        "name": "博客系统 blog-api",
+        "role": "独立开发",
+        "period": "2025.06–2025.08",
+        "headline": "实现文章发布、评论与分页查询，部署在单机 Docker。",
+        "stack": ["Node.js", "Express", "SQLite"],
+        "bestFor": ["后端实习"],
+        "note": "规模较小，作为第二项目补充广度即可。"
+      }
+    ]
+  },
+  "knowledgeMap": [
+    {
+      "topic": "组合唯一约束与索引",
+      "category": "index",
+      "level": "partial",
+      "evidenceRefs": ["schema.sql:5"],
+      "projectHook": "建表时把 (user_id, slot_id) 设为唯一，数据库为此维护一个唯一索引，判重靠它而不是应用层查询。",
+      "points": [
+        "组合索引遵循最左前缀：只查 slot_id 用不上这个索引。",
+        "唯一索引既保证语义唯一，也承担等值查询的加速。",
+        "索引列顺序要按选择性高的列在前考虑，但这里是按业务语义（用户+时段）定的。"
+      ],
+      "questions": [
+        {
+          "question": "为什么不给 slot_id 单独建索引？",
+          "answer": "业务上判重是「同一用户同一时段」，唯一约束必须建在组合列上；单独给 slot_id 建索引解决不了重复预约，只会多一份写入成本。",
+          "whenUnknown": "记不清索引细节时，就说清约束是业务语义决定的：要拦的是用户+时段的组合，不是时段本身。"
+        },
+        {
+          "question": "这个唯一索引对写入有什么代价？",
+          "answer": "每次插入都要维护索引并做唯一性检查，冲突时可能等待行锁；收益是把并发判重收敛到存储层。"
+        }
+      ],
+      "note": "样例只有建表语句，没有执行计划或慢查询记录，索引效果未实测。"
+    },
+    {
+      "topic": "ON CONFLICT 的单语句原子性",
+      "category": "transaction",
+      "level": "partial",
+      "evidenceRefs": ["bookings.mjs:6"],
+      "projectHook": "写入用一条 INSERT ... ON CONFLICT DO UPDATE ... RETURNING，冲突判断和返回 ID 在同一条语句里完成。",
+      "points": [
+        "单条语句在默认隔离级别下是一个隐式事务，不存在「查不到再插」的中间窗口。",
+        "PostgreSQL 默认 READ COMMITTED：并发插入同一唯一键时，后到者会等前者提交再走冲突分支。",
+        "换到 REPEATABLE READ 时，冲突更新可能报序列化错误，需要重试。"
+      ],
+      "questions": [
+        {
+          "question": "READ COMMITTED 下两个请求同时插入同一键会怎样？",
+          "answer": "先到的插入成功，后到的在唯一索引上等待，前者提交后命中冲突，走 DO UPDATE 分支并返回已有 ID。",
+          "whenUnknown": "答不上隔离级别细节时，先讲本项目的行为：冲突不会产生第二行，只会走更新分支拿回同一个 ID。"
+        }
+      ]
+    },
+    {
+      "topic": "唯一冲突时的锁与等待",
+      "category": "lock",
+      "level": "unverified",
+      "evidenceRefs": [],
+      "projectHook": "判重交给唯一索引后，冲突写入会在索引项上等待；样例没有锁监控或死锁日志。",
+      "points": [
+        "唯一索引冲突时，后到事务等待先到事务释放行锁。",
+        "同一事务内更新多行要注意加锁顺序，避免死锁。",
+        "长事务会放大锁等待，接口层要控制事务粒度。"
+      ],
+      "questions": [
+        {
+          "question": "如果两个事务互相等待对方的行锁会怎样？",
+          "answer": "数据库检测到死锁会回滚其中一个事务，应用层需要捕获并重试。（通用原理：本项目没有死锁复现记录。）",
+          "whenUnknown": "如实说本项目没有做过死锁复现，只讲清「数据库会回滚一方，业务要能重试」这一条。"
+        }
+      ],
+      "note": "本项目没有锁等待、死锁或长事务的观测记录，这一节属于通用八股。"
+    },
+    {
+      "topic": "缓存与数据库一致性",
+      "category": "cache",
+      "level": "unverified",
+      "evidenceRefs": [],
+      "projectHook": "本项目没有缓存层，预约读写都直接落数据库；面试里只能讲通用方案，不能声称用过。",
+      "points": [
+        "旁路缓存：先更新数据库再删缓存，配合过期时间兜底。",
+        "「先删缓存再更新库」在并发读下容易回填旧值。",
+        "强一致要靠串行化或加锁，缓存本身只能做到最终一致。"
+      ],
+      "questions": [
+        {
+          "question": "为什么通常是删缓存而不是更新缓存？",
+          "answer": "更新缓存可能写入一个中间态或长期不被读的值；删除让下一次读回源重建，逻辑更简单。（通用原理）",
+          "whenUnknown": "没做过缓存就说没做过，只讲清「删除比更新更不容易写脏」这一点。"
+        }
+      ],
+      "note": "本项目未使用缓存，此主题仅作通用准备。"
+    },
+    {
+      "topic": "消息队列与最终一致性",
+      "category": "mq",
+      "level": "unverified",
+      "evidenceRefs": [],
+      "projectHook": "预约成功后没有异步通知或削峰链路，样例里不存在 MQ。",
+      "points": [
+        "MQ 解决的是异步解耦、削峰与最终一致，不解决强一致。",
+        "要防重复消费，消费端必须幂等。",
+        "本地消息表 / 事务消息用来避免「写库成功、发消息失败」。"
+      ],
+      "questions": [
+        {
+          "question": "为什么消费端必须幂等？",
+          "answer": "消息至少投递一次，重试与重复投递都会让同一消息被消费多次；消费端按业务唯一键去重才能保证结果正确。（通用原理）",
+          "whenUnknown": "没做过 MQ 就直说，只保留「至少一次投递 → 消费端要幂等」这一条结论。"
+        }
+      ],
+      "note": "本项目未使用消息队列，此主题仅作通用准备。"
+    }
+  ],
   "decision": {
     "action": {
       "type": "apply",
@@ -102,7 +322,8 @@
         },
         {
           "question": "如何验证重复请求的行为？",
-          "answer": "在使用该建表定义的数据库上，同时提交多次相同用户和时段的请求，断言最终只有一行且成功响应的 ID 一致。再用两个不同用户请求同一时段，核实组合键允许这两条记录。"
+          "answer": "在使用该建表定义的数据库上，同时提交多次相同用户和时段的请求，断言最终只有一行且成功响应的 ID 一致。再用两个不同用户请求同一时段，核实组合键允许这两条记录。",
+          "whenUnknown": "说不出具体测试写法时，就先给结论：并发提交相同用户和时段，只应该留下一行；再补一句自己会怎么查——查表行数和返回 ID 是否一致。"
         }
       ],
       "evidence": [
@@ -156,10 +377,10 @@
       },
       "resumeBullets": [
         {
-          "text": "通过数据库组合唯一约束与冲突更新分支处理重复预约，将幂等判断收敛到存储层。",
+          "text": "通过数据库组合唯一约束与冲突更新分支处理重复预约，预约接口以参数化 SQL 写入并返回记录 ID。",
           "layer": "source",
           "kind": "behavior",
-          "evidenceRefs": ["schema.sql:5", "bookings.mjs:6"]
+          "evidenceRefs": ["schema.sql:5", "bookings.mjs:3", "bookings.mjs:6"]
         },
         {
           "text": "编写预约表唯一约束迁移脚本，将重复预约从 3 次/日降到 0。",
@@ -184,11 +405,33 @@
           "question": "压测时怎么判断有没有产生重复记录？",
           "answer": "并发提交相同用户与时段后，直接查表断言行数与返回 ID 是否唯一。样例没有压测脚本，这部分按通用验证思路回答。",
           "whenUnknown": "样例没有压测记录，我会说明这是待核实项，并讲清理论上应如何验证。"
+        },
+        {
+          "parentFollowup": 0,
+          "question": "那分布式锁超时失效了呢，唯一约束还拦得住吗？",
+          "answer": "锁超时后两个请求都可能进入写入，唯一约束仍然是最后一道保证：后到的会冲突并走更新分支，不会产生第二行；但锁失效会带来重复执行业务逻辑的风险。（通用原理：样例没有实现分布式锁。）",
+          "whenUnknown": "没实操过锁续期就说没做过，只讲清一点：本项目兜底的是数据库约束，锁失效也不会写出重复行。"
+        },
+        {
+          "parentFollowup": 2,
+          "question": "如果换成 Redis 锁，续期应该怎么做？",
+          "answer": "看门狗线程或定时任务在锁过期前续期，续期失败就放弃执行并释放；业务执行时间要能被锁的最长持有时间兜住。（通用原理：本项目未接入 Redis。）",
+          "whenUnknown": "直接说没做过 Redisson 之类实现，只保留「锁要能被续期、业务不能超过锁的持有时间」这一条。"
         }
       ]
     }
   ],
   "gaps": [
-    "样例只有路由挂载与数据库定义，应用启动（listen）和并发运行结果仍未验证。"
+    {
+      "text": "样例只有路由挂载与数据库定义，应用启动（listen）仍未验证。",
+      "remediation": {
+        "files": ["test/server-smoke.test.mjs"],
+        "changes": ["启动 createServer 返回的 Express 实例并绑定临时端口，向 /api/bookings 发送请求，测试结束后关闭监听。"],
+        "commands": ["node --test test/server-smoke.test.mjs"],
+        "metrics": ["监听是否成功、预约请求响应状态和返回 ID"],
+        "estimate": "2 小时",
+        "done": ["进程内端口监听成功，预约请求返回成功状态和预期 ID，测试退出后端口关闭。"]
+      }
+    }
   ]
 }

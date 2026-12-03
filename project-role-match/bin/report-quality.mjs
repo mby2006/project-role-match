@@ -1,4 +1,5 @@
 import { evidenceId } from "./report-evidence.mjs";
+import { estimateSpeech, formatDuration } from "./report-pace.mjs";
 
 const minimumQuestions = 3;
 const maximumQuestions = 5;
@@ -9,6 +10,7 @@ export function evaluateReportQuality({ input, report, coverage, profile, schema
     throw new Error('--quality must be "standard" or "strict".');
   }
   const strict = profile === "strict";
+  const requiresInterview = stage !== "improve";
   const errors = [];
   const warnings = [];
   const severity = strict ? "error" : "warning";
@@ -55,6 +57,7 @@ export function evaluateReportQuality({ input, report, coverage, profile, schema
     const firstIndex = titles.get(match.title);
     if (firstIndex === undefined) {
       titles.set(match.title, index);
+      if (!requiresInterview) gates.structure.checked += 1;
     } else {
       record(
         gates.structure,
@@ -64,7 +67,7 @@ export function evaluateReportQuality({ input, report, coverage, profile, schema
     }
   });
 
-  report.matches.forEach((match, index) => {
+  (requiresInterview ? report.matches : []).forEach((match, index) => {
     const raw = input.matches[index];
     let complete = true;
     if (raw.category === undefined) {
@@ -105,7 +108,7 @@ export function evaluateReportQuality({ input, report, coverage, profile, schema
   });
 
   const categories = new Set(report.matches.map((match) => match.category));
-  if (coverage !== undefined) {
+  if (requiresInterview && coverage !== undefined) {
     const disclosed = report.gaps.join("\n");
     for (const item of coverage) {
       if (categories.has(item) || disclosed.includes(item)) {
@@ -118,7 +121,7 @@ export function evaluateReportQuality({ input, report, coverage, profile, schema
         );
       }
     }
-  } else if (report.matches.length) {
+  } else if (requiresInterview && report.matches.length) {
     const expected = Math.min(recommendedCategories, report.matches.length);
     gates.coverage.expected = expected;
     gates.coverage.covered = [...categories];
@@ -131,7 +134,7 @@ export function evaluateReportQuality({ input, report, coverage, profile, schema
     }
   }
 
-  const qualityGates = [gates.structure, gates.questions, gates.coverage];
+  const qualityGates = requiresInterview ? [gates.structure, gates.questions, gates.coverage] : [gates.structure];
   if (schemaVersion === "2") {
     const jdEvidence = {
       id: "jd-evidence",
@@ -182,6 +185,118 @@ export function evaluateReportQuality({ input, report, coverage, profile, schema
         }
       }
       qualityGates.push(deliverables);
+      if (v2.resume) {
+        const { writing, keywords, bullets } = v2.resume;
+        const resume = {
+          id: "resume",
+          status: "pass",
+          checked: bullets.length - writing.length,
+          total: bullets.length,
+          mustKeywords: {
+            covered: keywords.flatMap(({ terms }) => terms).filter((term) => term.bullets.length).length,
+            total: keywords.flatMap(({ terms }) => terms).length,
+            unconfigured: keywords.filter(({ terms }) => !terms.length).length,
+          },
+          issues: [],
+        };
+        for (const { number, issues } of writing) {
+          for (const issue of issues) record(resume, "warning", `简历第 ${number} 条：${issue} (resume)`);
+        }
+        for (const { id, evidenced, terms } of keywords) {
+          if (!terms.length) {
+            record(resume, "warning", `${id} 未配置必备关键词，请填写 jd.items[].keywords (resume)`);
+          }
+          for (const { keyword, bullets } of terms) {
+            if (!bullets.length) {
+              const fix = evidenced ? "在有证据支撑的简历条目中覆盖该词" : "补充项目证据后再写入简历";
+              record(resume, evidenced ? severity : "warning", `${id} 的必备关键词「${keyword}」未覆盖：${fix} (resume)`);
+            }
+          }
+        }
+        qualityGates.push(resume);
+      }
+
+      // 练面试门禁：主问题要有兜底说法、追问树能练到第二层、核心八股五类都有交代、讲稿别超时太多。
+      const practice = {
+        id: "practice",
+        status: "pass",
+        checked: 0,
+        total: 0,
+        whenUnknown: { answered: 0, total: 0 },
+        followupDepth: { max: 0, nestedHighlights: 0 },
+        knowledge: null,
+        issues: [],
+      };
+      for (const { title, questions } of report.matches) {
+        const isHighlight = v2.decision.highlights.includes(title);
+        for (const entry of questions) {
+          practice.total += 1;
+          practice.whenUnknown.total += 1;
+          if (entry.whenUnknown?.trim()) {
+            practice.checked += 1;
+            practice.whenUnknown.answered += 1;
+          } else {
+            // 主打亮点的主问题必须有兜底：面试官最先问的题答不上来，整套讲稿就断了。
+            record(
+              practice,
+              isHighlight ? severity : "warning",
+              `match ${JSON.stringify(title)} 的主问题「${entry.question}」缺 whenUnknown；补一句「不会时怎么答」 (practice)`,
+            );
+          }
+        }
+      }
+      for (const title of v2.decision.highlights) {
+        const data = v2.deliverablesByTitle.get(title);
+        const followups = data?.followups ?? [];
+        const maxDepth = followups.reduce((depth, item) => Math.max(depth, item.depth ?? 1), 0);
+        practice.followupDepth.max = Math.max(practice.followupDepth.max, maxDepth);
+        if (maxDepth > 1) practice.followupDepth.nestedHighlights += 1;
+        if (followups.length >= 2 && maxDepth <= 1) {
+          record(
+            practice,
+            "warning",
+            `highlight ${JSON.stringify(title)} 的追问树只有一层；用 parentFollowup 接 1–2 条「追问的追问」，练到第二、三层 (practice)`,
+          );
+        }
+        if (data?.scripts) {
+          for (const [key, targetSeconds] of [["1min", 60], ["3min", 180], ["5min", 300]]) {
+            const value = data.scripts[key];
+            const text = typeof value === "string"
+              ? value
+              : Object.values(value ?? {}).filter((part) => typeof part === "string").join("");
+            const seconds = estimateSpeech(text).seconds;
+            if (seconds > targetSeconds * 1.2) {
+              record(
+                practice,
+                "warning",
+                `highlight ${JSON.stringify(title)} 的 ${key} 讲稿预计 ${formatDuration(seconds)}，超出目标 ${targetSeconds / 60} 分钟 20% 以上；删冗余句或换更长的一档 (practice)`,
+              );
+            }
+          }
+        }
+      }
+      if (v2.knowledgeMap?.length) {
+        const disclosed = report.gaps.join("\n");
+        const knowledgeCoverage = v2.knowledgeCoverage ?? [];
+        const missing = knowledgeCoverage.filter(
+          ({ covered, label }) => !covered && !disclosed.includes(label),
+        );
+        practice.knowledge = {
+          topics: v2.knowledgeMap.length,
+          covered: knowledgeCoverage.filter(({ covered }) => covered).length,
+          missing: missing.map(({ label }) => label),
+        };
+        if (missing.length) {
+          record(
+            practice,
+            severity,
+            `knowledgeMap 缺少核心主题：${missing.map(({ label }) => label).join("、")}；补主题，或在 gaps 里写明本项目没涉及 (practice)`,
+          );
+        }
+      } else {
+        record(practice, "warning", "未提供 knowledgeMap：索引、事务隔离、锁、缓存、MQ 五类八股没有练习题 (practice)");
+      }
+      qualityGates.push(practice);
     }
   }
 

@@ -1,3 +1,8 @@
+import { estimateSpeech, formatDuration, paceLabel } from "./report-pace.mjs";
+import { orderFollowups } from "./report-followups.mjs";
+import { describeKeywordCoverage } from "./report-resume.mjs";
+import { remediationDetails } from "./report-v2.mjs";
+
 const themeStorageKey = "project-role-match-theme";
 
 function escapeHtml(value) {
@@ -1316,9 +1321,104 @@ const stylesV2 = `
 .action-improve .action-tag, .action-improve .action-step b { color: var(--warn); }
 .action-switch { border-left: 4px dashed var(--warn); }
 .action-switch .action-tag, .action-switch .action-step b { color: var(--warn); }
+.script-block summary .pace { margin-left: 8px; color: var(--muted); font-size: 11.5px; font-weight: 400; }
+.seg-pace { margin-left: 6px; color: var(--muted); font-size: 11.5px; }
+.fu-layer {
+  display: inline-block;
+  margin-right: 4px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 10.5px;
+  letter-spacing: .04em;
+}
+.followup.depth-2 { margin-left: 24px; border-left: 2px solid var(--accent-soft); }
+.followup.depth-3 { margin-left: 48px; border-left: 2px solid var(--accent-soft); }
+/* 岗位适配 / 多 JD 对比 / portfolio / 八股地图 */
+.fit-grid { display: grid; gap: 14px; margin-top: 16px; }
+.fit {
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+.fit-strong { border-left-color: var(--accent); }
+.fit-medium { border-left-color: var(--warn); }
+.fit-weak { border-left-color: var(--border-strong); }
+.fit-head { display: flex; flex-wrap: wrap; gap: 10px; align-items: baseline; }
+.fit-head h3 { margin: 0; font-size: 16px; }
+.fit-badge {
+  padding: 1px 9px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.fit-medium .fit-badge { background: var(--warn-soft); color: var(--warn); }
+.fit-weak .fit-badge { background: var(--code-bg); color: var(--muted); }
+.fit-why { margin: 8px 0 0; font-size: 14px; }
+.fit-why p { margin: 0; }
+.fit-gaps { margin: 8px 0 0; padding-left: 1.2em; color: var(--muted); font-size: 13px; }
+.refs { margin-top: 8px; color: var(--muted); font-size: 12px; }
+.cmp-table { min-width: 620px; }
+.cmp-table .c-req { width: auto; }
+.cmp-table .c-pri-sm { width: 96px; }
+.cmp-table .c-num { width: 116px; }
+.cmp-table .c-verdict { width: 190px; }
+.cmp-table tr.row-current td { background: var(--accent-soft); }
+.cmp-gaps { margin: 14px 0 0; padding-left: 1.2em; color: var(--muted); font-size: 13px; }
+.cmp-gaps li + li { margin-top: 4px; }
+.pf-list { margin: 16px 0 0; padding: 0; list-style: none; display: grid; gap: 12px; }
+.pf { padding: 14px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); }
+.pf.current { border-color: var(--accent); }
+.pf-head { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
+.pf-head b { font-size: 15px; }
+.pf-meta { color: var(--muted); font-size: 12px; }
+.pf-line { margin: 6px 0 0; font-size: 13.5px; }
+.pf-note { margin: 6px 0 0; color: var(--muted); font-size: 12.5px; }
+#knowledge { margin-top: 24px; }
+.kn-coverage { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 0; }
+.kn-cov {
+  padding: 2px 10px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.kn-cov.on { border-style: solid; border-color: var(--accent); color: var(--accent); }
+.kn-group {
+  margin: 22px 0 0;
+  font-size: 11.5px;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.kn-grid { display: grid; gap: 14px; margin-top: 10px; }
+.kn { padding: 14px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+.kn-head { display: flex; flex-wrap: wrap; gap: 10px; align-items: baseline; }
+.kn-head h4 { margin: 0; font-size: 15.5px; }
+.kn-hook { margin: 8px 0 0; color: var(--muted); font-size: 13px; }
+.kn-points { margin: 8px 0 0; padding-left: 1.2em; font-size: 13.5px; }
+.kn-note { margin: 8px 0 0; color: var(--warn); font-size: 12.5px; }
+.kn .qa { margin-top: 8px; }
+.drill-link {
+  padding: 5px 14px;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  color: var(--accent);
+  font-size: 12.5px;
+  text-decoration: none;
+}
+.drill-link:hover { background: var(--accent-soft); }
+.sidebar nav a.nav-drill { color: var(--accent); }
 @media (min-width: 1180px) {
   .decision-grid { grid-template-columns: 1fr 1fr; gap: 20px 32px; }
   .decision-grid > div:last-child { grid-column: 1 / -1; }
+  .fit-grid { grid-template-columns: 1fr 1fr; }
+  .kn-grid { grid-template-columns: 1fr 1fr; }
 }
 @media (max-width: 900px) {
   .jd-table { min-width: 660px; }
@@ -1421,8 +1521,151 @@ function breakListFor(scriptText, followups) {
 <div class="break-hint">讲稿里带〔n〕的句子就是这些点。</div>`;
 }
 
+const fitClass = { strong: "fit-strong", medium: "fit-medium", weak: "fit-weak" };
+
+function renderRefsInline(refs) {
+  if (!refs.length) return "";
+  return `<div class="refs">依据：${refs.map((ref) => `<code>${escapeHtml(ref.id)}</code>`).join("、")}</div>`;
+}
+
+// 项目优先：先回答「这个项目能投什么岗」，再回到岗位逐条对照。
+function renderRoleFitHtml(roleFit) {
+  const cards = roleFit.roles.map((entry) => {
+    const gaps = entry.gaps.length
+      ? `<ul class="fit-gaps">${entry.gaps.map((gap) => `<li>${renderInline(gap)}</li>`).join("")}</ul>`
+      : "";
+    return `<article class="fit ${fitClass[entry.fit] ?? "fit-medium"}">
+<div class="fit-head"><span class="fit-badge">${escapeHtml(entry.fitLabel)}</span><h3>${escapeHtml(entry.role)}</h3></div>
+<div class="fit-why">${renderRichText(entry.why)}</div>${gaps}${renderRefsInline(entry.refs)}</article>`;
+  }).join("\n");
+  return `<section class="card" id="role-fit" style="margin-top:24px">
+<div class="overview-head"><h2>这个项目适合投什么岗</h2></div>
+<p class="hero-sub">${roleFit.note ? renderInline(roleFit.note) : "按本项目源码的证据强度判断，不是按岗位热度；「强」至少有一条实现层证据。"}</p>
+<div class="fit-grid">${cards}</div>
+</section>`;
+}
+
+const coverageCell = (bucket) => {
+  if (!bucket.total) return "—";
+  const evidenced = bucket.verified + bucket.partial;
+  return `${evidenced}/${bucket.total}`;
+};
+
+// 多 JD 对比：同一份源码证据，对不同目标各自判级。
+function renderTargetsHtml(targets, coverage, source) {
+  const row = (label, sourceKind, bucket, verdict, highlight = false) => `<tr${highlight ? ' class="row-current"' : ""}><td class="c-req">${renderInline(label)}</td><td><span class="pri${sourceKind === "user-provided" ? "" : " pri-bonus"}">${sourceKind === "user-provided" ? "真实 JD" : "通用画像"}</span></td><td>${coverageCell(bucket.must)}</td><td>${coverageCell(bucket.plus)}</td><td>${renderInline(verdict)}</td></tr>`;
+  const rows = [
+    row("本次基准", source, coverage, "见决策卡", true),
+    ...targets.map((target) => {
+      const missing = target.items.filter((item) => item.priority === "must" && (item.level === "unverified" || item.level === "not-implemented"));
+      const auto = missing.length ? `还缺 ${missing.length} 条必备` : "必备项有证据";
+      return row(target.label, target.source, target.coverage, target.verdict || auto);
+    }),
+  ];
+  const gaps = targets.map((target) => {
+    const missing = target.items.filter((item) => item.priority === "must" && (item.level === "unverified" || item.level === "not-implemented"));
+    if (!missing.length) return "";
+    return `<li><b>${escapeHtml(target.id)} ${escapeHtml(target.label)}</b> 还缺：${missing.map((item) => `${escapeHtml(item.id)} ${renderInline(item.text)}`).join("；")}</li>`;
+  }).filter(Boolean);
+  return `<section class="card" id="targets" style="margin-top:24px">
+<div class="overview-head"><h2>多 JD 对比</h2><div class="stats"><span><strong>${targets.length}</strong>个目标</span></div></div>
+<p class="hero-sub">多个目标都按同一份源码证据逐条判级，对比的是覆盖度而不是印象。</p>
+<div class="jd-table-wrap"><table class="jd-table cmp-table">
+<colgroup><col class="c-req"><col class="c-pri-sm"><col class="c-num"><col class="c-num"><col class="c-verdict"></colgroup>
+<thead><tr><th>目标</th><th>来源</th><th>必备项有证据</th><th>加分项有证据</th><th>结论</th></tr></thead>
+<tbody>${rows.join("\n")}</tbody>
+</table></div>
+${gaps.length ? `<ul class="cmp-gaps">${gaps.join("")}</ul>` : ""}
+</section>`;
+}
+
+// 多项目 portfolio：只汇总，不跨仓库核对源码，所以必须显式声明边界。
+function renderPortfolioHtml(portfolio, project, roleFit) {
+  const current = project
+    ? `<li class="pf current"><div class="pf-head"><b>${escapeHtml(project.name)}</b><span class="pf-meta">本次核对${project.role ? ` · ${escapeHtml(project.role)}` : ""}${project.period ? ` · ${escapeHtml(project.period)}` : ""}</span></div>
+<p class="pf-line">一句话：见决策卡「一句话介绍」</p>
+${project.stack.length ? `<p class="pf-line">技术栈：${escapeHtml(project.stack.join("、"))}</p>` : ""}</li>`
+    : "";
+  const fallbackRoles = roleFit?.roles.filter((role) => role.fit !== "weak").map((role) => role.role).join("、") ?? "";
+  const items = portfolio.projects.map((entry) => {
+    const meta = [entry.role, entry.period].filter(Boolean).map(escapeHtml).join(" · ");
+    const bestFor = entry.bestFor.length ? entry.bestFor.join("、") : (fallbackRoles || "—");
+    return `<li class="pf"><div class="pf-head"><b>${escapeHtml(entry.name)}</b>${meta ? `<span class="pf-meta">${meta}</span>` : ""}</div>
+<p class="pf-line">${renderInline(entry.headline)}</p>
+${entry.stack.length ? `<p class="pf-line">技术栈：${escapeHtml(entry.stack.join("、"))}</p>` : ""}
+<p class="pf-line">适合：${escapeHtml(bestFor)}</p>
+${entry.note ? `<p class="pf-note">${renderInline(entry.note)}</p>` : ""}</li>`;
+  }).join("\n");
+  return `<section class="card" id="portfolio" style="margin-top:24px">
+<div class="overview-head"><h2>多项目 portfolio</h2><div class="stats"><span><strong>${portfolio.projects.length}</strong>个其他项目</span></div></div>
+<p class="hero-sub">只有本次报告核对了当前项目源码；其他项目是汇总信息，投递前请各自再跑一遍。</p>
+${portfolio.note ? `<p class="hero-sub">${renderInline(portfolio.note)}</p>` : ""}
+<ul class="pf-list">${current}${items}</ul>
+</section>`;
+}
+
+function renderKnowledgeHtml(knowledgeMap, knowledgeCoverage, drillHref) {
+  const coverage = knowledgeCoverage
+    .map(({ label, covered }) => `<span class="kn-cov${covered ? " on" : ""}">${escapeHtml(label)}${covered ? " ✓" : " · 无证据"}</span>`)
+    .join("");
+  const order = ["index", "transaction", "lock", "cache", "mq", "concurrency", "api", "other"];
+  const groups = order
+    .map((category) => ({ category, items: knowledgeMap.filter((item) => item.category === category) }))
+    .filter((group) => group.items.length);
+  const body = groups.map((group) => `<h3 class="kn-group">${escapeHtml(group.items[0].categoryLabel)}</h3>
+<div class="kn-grid">${group.items.map((item) => `<article class="kn">
+<div class="kn-head"><span class="status ${statusClass(item.status)}">${escapeHtml(item.status)}</span><h4>${escapeHtml(item.topic)}</h4></div>
+<p class="kn-hook">项目里的落点：${renderInline(item.projectHook)}</p>
+<ul class="kn-points">${item.points.map((point) => `<li>${renderInline(point)}</li>`).join("")}</ul>
+${item.note ? `<p class="kn-note">缺口：${renderInline(item.note)}</p>` : ""}
+${item.questions.map((entry, index) => `<details class="qa"><summary><span class="q-index">Q${index + 1}</span><span class="q-text">${renderInline(entry.question)}</span></summary><div class="qa-answer">${renderRichText(entry.answer)}${entry.whenUnknown ? `<div class="unknown">不会时：${renderInline(entry.whenUnknown)}</div>` : ""}</div></details>`).join("")}
+${renderRefsInline(item.refs)}</article>`).join("")}</div>`).join("\n");
+  const drill = drillHref
+    ? `<a class="drill-link" href="${escapeHtml(drillHref)}" data-drill-link>开始练习 →</a>`
+    : "";
+  return `<section class="card" id="knowledge">
+<div class="overview-head"><h2>八股 / 知识地图</h2>${drill}</div>
+<p class="hero-sub">标「已证实 / 部分证实」的按本项目源码讲；标「未证实」的是通用八股，只讲原理，不要往项目上靠。</p>
+<div class="kn-coverage">${coverage}</div>
+${body}
+</section>`;
+}
+
+
+const stylesChecklist = `
+.checklist { margin-top: 24px; }
+.checklist .tasks { list-style: none; padding: 0; }
+.checklist .tasks > li { padding: 12px 0; border-top: 1px solid var(--border); }
+.checklist label { display: flex; align-items: baseline; gap: 8px; font-weight: 700; cursor: pointer; }
+.checklist label input { flex: 0 0 auto; accent-color: var(--accent); }
+.checklist dl { margin: 10px 0 0 24px; }
+.checklist dt { font-weight: 600; margin-top: 6px; }
+.checklist dd { margin: 0; overflow-wrap: anywhere; }
+.checklist dd ul { padding-inline-start: 1.25em; }
+@media print { .checklist .tasks > li { break-inside: avoid; } }
+`;
+
+function renderImprovementChecklist(groups) {
+  const sections = groups.map(({ title, items }) => {
+    const tasks = items.map(({ id, text, status, note, remediation }) => {
+      const heading = id ? `${id} ${text}（${status}）` : text;
+      const details = remediationDetails(remediation).map(({ label, values, code }) => {
+        const lines = values.map((value) => code ? `<code>${escapeHtml(value)}</code>` : escapeHtml(value));
+        const body = lines.length === 1 ? lines[0] : `<ul>${lines.map((line) => `<li>${line}</li>`).join("")}</ul>`;
+        return `<dt>${label}</dt><dd>${body}</dd>`;
+      }).join("");
+      return `<li><label><input type="checkbox"><span>${escapeHtml(heading)}</span></label>
+<dl>${note ? `<dt>现有缺口</dt><dd>${escapeHtml(note)}</dd>` : ""}${details}</dl></li>`;
+    }).join("\n");
+    return `<h3>${title}</h3><ul class="tasks">${tasks}</ul>`;
+  }).join("\n");
+  return `<section class="card checklist" id="improvement"><h2>补强清单</h2>
+${sections || "<p>当前检查范围内没有待补强的缺口。</p>"}
+</section>`;
+}
+
 export function renderReportHtmlV2(report, v2, options = {}) {
-  const { includeExcerpts = false } = options;
+  const { includeExcerpts = false, drillHref = "" } = options;
   const citationByTitle = new Map(report.matches.map((match) => [match.title, match.evidence]));
   const matchByTitle = new Map(report.matches.map((match) => [match.title, match]));
 
@@ -1511,23 +1754,32 @@ ${matchDetailHtml(title)}
       const key = `${minutes}min`;
       const value = data.scripts[key];
       const refs = data.scriptRefs[key].map(({ id }) => `<code>${escapeHtml(id)}</code>`).join("、");
+      // 分段讲稿在每段标预计时长，学生能看出哪一段超时；整段讲稿只在标题上给总时长。
       const body = isSegmentObject(value)
         ? Object.entries(scriptSegmentLabels)
           .filter(([segment]) => value[segment])
-          .map(([segment, label]) => `<div class="script-seg"><span class="seg-label">${label}</span>${markBreaksInHtml(renderRichText(value[segment]), data.followups ?? [])}</div>`)
+          .map(([segment, label]) => {
+            const pace = formatDuration(estimateSpeech(value[segment]).seconds);
+            return `<div class="script-seg"><span class="seg-label">${label}</span><span class="seg-pace">约 ${pace}</span>${markBreaksInHtml(renderRichText(value[segment]), data.followups ?? [])}</div>`;
+          })
           .join("")
         : markBreaksInHtml(renderRichText(value), data.followups ?? []);
       const plain = isSegmentObject(value)
         ? Object.values(value).filter((text) => typeof text === "string").join("\n")
         : value;
       const breakList = breakListFor(plain, data.followups ?? []);
-      return `<details class="script-block"><summary>${minutes} 分钟</summary><div>${body}</div>${breakList}<div class="script-refs">依据：${refs}</div></details>`;
+      return `<details class="script-block"><summary>${minutes} 分钟 <span class="pace">${escapeHtml(paceLabel(plain))}</span></summary><div>${body}</div>${breakList}<div class="script-refs">依据：${refs}</div></details>`;
     }).join("\n");
-    const followups = (data.followups ?? []).map((followup, followupIndex) => {
-      const parent = data.questions?.[followup.parentIndex]?.question ?? "主问题";
+    const followups = orderFollowups(data.followups ?? []).map((followup) => {
+      const depth = followup.depth ?? 1;
+      // 第二层以后承接的是上一条追问；缩进 + L 标签，让树在页面上真的分层。
+      const parent = depth > 1
+        ? followup.parentQuestion
+        : (data.questions?.[followup.parentIndex]?.question ?? "主问题");
+      const layer = depth > 1 ? `<span class="fu-layer">L${depth}</span> ` : "";
       const unknown = followup.whenUnknown ? `<div class="unknown">不会时：${renderInline(followup.whenUnknown)}</div>` : "";
       const breakNote = followup.trigger ? `<div class="break-note">打断点：${renderInline(followup.trigger)}</div>` : "";
-      return `<div class="followup"><div class="parent">〔${followupIndex + 1}〕承接：${renderInline(parent)}</div><div>追问：${renderInline(followup.question)}</div><div>答：${renderRichText(followup.answer)}</div>${breakNote}${unknown}</div>`;
+      return `<div class="followup${depth > 1 ? ` depth-${depth}` : ""}"><div class="parent">〔${followup.index + 1}〕${layer}承接：${renderInline(parent)}</div><div>追问：${renderInline(followup.question)}</div><div>答：${renderRichText(followup.answer)}</div>${breakNote}${unknown}</div>`;
     }).join("");
     return `<article class="card deliverable" id="deliverable-${index + 1}">
 <h3>${index + 1}. ${escapeHtml(title)}</h3>
@@ -1540,9 +1792,7 @@ ${followups ? `<span class="mini-label">追问树</span>${followups}` : ""}
   }).join("\n");
 
   // 简历项目经历：干净 bullet 单独成段、可一键复制；来源/口径/原话收进折叠的「核查版」。
-  const resumeBullets = v2.stage === "card"
-    ? []
-    : v2.decision.highlights.flatMap((title) => v2.deliverablesByTitle.get(title)?.resumeBullets ?? []);
+  const resumeBullets = v2.resume?.bullets ?? [];
   const renderBulletAudit = (bullet) => {
     const meta = bullet.layer === "user-confirmed" ? "用户确认" : "源码可证";
     const result = bullet.result ? `<br><span class="bullet-meta">量化结果：${renderInline(bullet.result)}</span>` : "";
@@ -1555,44 +1805,34 @@ ${followups ? `<span class="mini-label">追问树</span>${followups}` : ""}
       : "<br>";
     return `<li>${renderRichText(bullet.text)}${result}${provenance}<span class="bullet-meta">${meta} · ${bullet.kind === "result" ? "成果型" : "行为型"}</span></li>`;
   };
+  const resumeChecks = (() => {
+    if (!v2.resume) return "";
+    const { writing, keywords } = v2.resume;
+    const writingItems = writing.map(({ number, issues }) => `<li>第 ${number} 条：${escapeHtml(issues.join("；"))}</li>`).join("");
+    const keywordItems = keywords.map((item) =>
+      `<li><strong>${escapeHtml(item.id)}</strong>　${escapeHtml(describeKeywordCoverage(item))}</li>`).join("");
+    return [
+      resumeBullets.length ? `<h3>写作检查</h3>${writingItems ? `<ul>${writingItems}</ul>` : "<p>所有条目均通过长度和开头检查。</p>"}` : "",
+      keywordItems ? `<h3>必备关键词覆盖</h3><ul>${keywordItems}</ul>` : "",
+    ].join("");
+  })();
   const resumeSection = (() => {
-    if (!resumeBullets.length) return "";
-    const project = v2.project;
-    const meta = [];
-    const plainLines = [];
-    if (project) {
-      const name = `${project.name}${project.kind ? `（${project.kind}）` : ""}`;
-      meta.push(`<div><dt>项目</dt><dd>${renderInline(name)}</dd></div>`);
-      plainLines.push(`项目：${name}`);
-      const roleTime = [project.role, project.period ? `时间：${project.period}` : ""].filter(Boolean).join("｜");
-      if (roleTime) {
-        meta.push(`<div><dt>角色</dt><dd>${renderInline(project.role || "—")}${project.period ? `　<span class="resume-period">${renderInline(project.period)}</span>` : ""}</dd></div>`);
-        plainLines.push(roleTime);
-      }
-      if (project.stack.length) {
-        meta.push(`<div><dt>技术栈</dt><dd>${renderInline(project.stack.join("、"))}</dd></div>`);
-        plainLines.push(`技术栈：${project.stack.join("、")}`);
-      }
-      if (project.repo) {
-        meta.push(`<div><dt>仓库</dt><dd><code>${renderInline(project.repo)}</code></dd></div>`);
-        plainLines.push(`仓库：${project.repo}`);
-      }
+    if (!resumeBullets.length) {
+      return resumeChecks ? `<section class="card resume" id="resume"><h2>简历项目经历</h2><p>当前没有可复制的简历条目。</p>${resumeChecks}</section>` : "";
     }
-    const metaHtml = project
-      ? `<dl class="resume-meta">${meta.join("")}</dl>`
-      : '<p class="empty">未提供项目信息（<code>project</code>）：项目名、角色/时间与技术栈为空，补上后这一段可直接粘进简历。</p>';
-    const plain = [
-      ...(plainLines.length ? [...plainLines, ""] : []),
-      ...resumeBullets.map((bullet) => `- ${bullet.text}`),
-    ].join("\n");
+    const { meta, plain } = v2.resume;
+    const metaHtml = meta.length
+      ? `<dl class="resume-meta">${meta.map(([label, value]) => `<div><dt>${label}</dt><dd>${escapeHtml(value)}</dd></div>`).join("")}</dl>`
+      : "<p class=\"empty\">未提供项目信息，可在 <code>project</code> 中补充。</p>";
     return `<section class="card resume" id="resume">
 <div class="overview-head"><h2>简历项目经历（可直接复制）</h2><button class="copy-btn" type="button" data-copy="resume-plain">复制</button></div>
 ${metaHtml}
-<ul class="resume-bullets">${resumeBullets.map((bullet) => `<li>${renderInline(bullet.text)}</li>`).join("")}</ul>
+<ul class="resume-bullets">${resumeBullets.map((bullet) => `<li>${escapeHtml(bullet.text)}</li>`).join("")}</ul>
 <pre id="resume-plain" class="resume-plain" hidden>${escapeHtml(plain)}</pre>
 <details class="audit"><summary>核查版：来源与口径（不要粘进简历）</summary>
 <ul class="bullet-list">${resumeBullets.map(renderBulletAudit).join("")}</ul>
 </details>
+${resumeChecks}
 <script>
 (() => {
   const button = document.querySelector('[data-copy="resume-plain"]');
@@ -1610,8 +1850,14 @@ ${metaHtml}
     area.style.opacity = "0";
     document.body.appendChild(area);
     area.select();
-    try { document.execCommand("copy"); done(); } catch { button.textContent = "请手动选中"; }
-    area.remove();
+    try {
+      if (document.execCommand("copy")) done();
+      else button.textContent = "请手动选中";
+    } catch {
+      button.textContent = "请手动选中";
+    } finally {
+      area.remove();
+    }
   };
   button.addEventListener("click", () => {
     const text = source.textContent;
@@ -1651,8 +1897,21 @@ ${metaHtml}
     .map((group) => `<h3 class="gap-${group.key}">${escapeHtml(group.title)}</h3>
 <ul>${group.items.join("")}</ul>`)
     .join("\n");
+  const improvement = v2.stage === "full" && v2.improvementGroups.length
+    ? renderImprovementChecklist(v2.improvementGroups)
+    : "";
   const notice = v2.jdSource === "role-baseline"
     ? '<p class="baseline-notice">⚠ 本分析基于 AI 依据岗位名称生成的通用岗位画像，并非用户提供的真实 JD，建议补充 JD 后复核。</p>'
+    : "";
+  // 项目优先的适配判断、多 JD 对比、portfolio 都属于决策卡的信息延伸，放在决策卡之后、逐条对照之前。
+  const roleFitSection = v2.roleFit ? renderRoleFitHtml(v2.roleFit) : "";
+  const targetsSection = v2.targets?.length
+    ? renderTargetsHtml(v2.targets, v2.jdCoverage, v2.jdSource)
+    : "";
+  const portfolioSection = v2.portfolio ? renderPortfolioHtml(v2.portfolio, v2.project, v2.roleFit) : "";
+  // 知识地图与 drill 属于练面试，决策卡阶段不渲染。
+  const knowledgeSection = v2.knowledgeMap?.length && v2.stage !== "card"
+    ? renderKnowledgeHtml(v2.knowledgeMap, v2.knowledgeCoverage, drillHref)
     : "";
   const heroMeta = [
     v2.project ? `${escapeHtml(v2.project.name)}${v2.project.kind ? `（${escapeHtml(v2.project.kind)}）` : ""}` : "",
@@ -1673,7 +1932,7 @@ try {
   if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
 } catch {}
 </script>
-<style>${stylesV2Base}\n${stylesV2}</style>
+<style>${stylesV2Base}\n${stylesV2}${improvement ? `\n${stylesChecklist}` : ""}</style>
 </head>
 <body>
 <a class="skip" href="#main">跳到正文</a>
@@ -1682,10 +1941,16 @@ try {
 <p class="brand">project-role-match</p>
 <nav aria-label="报告目录">
 <a href="#decision"><span>00</span>30 秒决策卡</a>
-<a href="#jd-matrix"><span>01</span>岗位要求对照</a>
+${roleFitSection ? '<a href="#role-fit"><span>01</span>适合投什么岗</a>' : ""}
+${targetsSection ? '<a href="#targets"><span>02</span>多 JD 对比</a>' : ""}
+${portfolioSection ? '<a href="#portfolio"><span>03</span>多项目 portfolio</a>' : ""}
+<a href="#jd-matrix"><span>04</span>岗位要求对照</a>
 ${tocJd}
-${deliverables && v2.stage !== "card" ? '<a href="#deliverables"><span>02</span>求职交付物</a>' : ""}
+${deliverables || resumeSection ? '<a href="#deliverables"><span>05</span>求职交付物</a>' : ""}
+${knowledgeSection ? '<a href="#knowledge"><span>06</span>八股 / 知识地图</a>' : ""}
+${drillHref && v2.stage !== "card" ? `<a class="nav-drill" href="${escapeHtml(drillHref)}" data-drill-link>▸ 交互式练习</a>` : ""}
 ${gapSections ? '<a href="#gaps"><span>--</span>待核实事项</a>' : ""}
+${improvement ? '<a href="#improvement"><span>--</span>补强清单</a>' : ""}
 </nav>
 <p class="sidebar-note">${report.matches.length} 个亮点<br>${v2.jdItems.length} 条岗位要求</p>
 </aside>
@@ -1711,6 +1976,9 @@ ${notice}
 <div><dt>不要主动展开</dt><dd><ul class="highlight-list">${avoid || "<li>无。</li>"}</ul></dd></div>
 </dl>
 </section>
+${roleFitSection}
+${targetsSection}
+${portfolioSection}
 <section class="card" id="jd-matrix" style="margin-top:24px">
 <div class="overview-head"><h2>岗位要求逐条对照</h2><div class="stats"><span><strong>${v2.jdItems.length}</strong>条要求</span></div></div>
 <p class="hero-sub">${renderInline(v2.jdLabel)}</p>
@@ -1726,10 +1994,12 @@ ${v2.stage === "card"
 ${jdDetails}`}
 ${orphanSections ? `<h2 class="details-heading">其他匹配点（未被岗位要求直接引用）</h2>
 ${orphanSections}` : ""}
-${deliverables && v2.stage !== "card" ? `<h2 class="details-heading" id="deliverables">求职交付物</h2>
+${deliverables || resumeSection ? `<h2 class="details-heading" id="deliverables">求职交付物</h2>
 ${resumeSection}
 ${deliverables}` : ""}
+${knowledgeSection}
 ${gapSections ? `<section class="gaps" id="gaps"><h2>待核实事项</h2>${gapSections}</section>` : ""}
+${improvement}
 <footer class="footer">由 project-role-match 生成 · 源码链接相对于本报告所在目录</footer>
 </main>
 </div>
@@ -1752,6 +2022,18 @@ ${gapSections ? `<section class="gaps" id="gaps"><h2>待核实事项</h2>${gapSe
     sync();
   });
   sync();
+})();
+</script>
+<script>
+// drill 文件与报告同名（只把 .html 换成 .drill.html）。用当前地址推算，
+// 同名报告带 -2 序号时链接也不会指错。
+(() => {
+  const links = document.querySelectorAll("[data-drill-link]");
+  if (!links.length) return;
+  const name = decodeURIComponent((location.pathname.split("/").pop() || ""));
+  if (!/\\.html$/i.test(name)) return;
+  const target = encodeURI(name.replace(/\\.html$/i, ".drill.html"));
+  links.forEach((link) => link.setAttribute("href", target));
 })();
 </script>
 </body>
@@ -1804,6 +2086,31 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--
 .baseline-note { margin: 28px 0 0; padding-top: 12px; border-top: 1px solid var(--border); color: var(--muted); font-size: 12.5px; }
 @media print { body { background: #fff; } .brief { max-width: none; padding: 0; } .hl, .action { break-inside: avoid; } }
 `;
+
+export function renderReportHtmlImprove(report, v2) {
+  const title = `${escapeHtml(report.role)} · 项目补强计划`;
+  return `<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>${title}</title>
+<style>${stylesV2Base}\n${stylesBrief}\n${stylesChecklist}</style>
+</head>
+<body>
+<main class="brief">
+<h1>${title}</h1>
+${v2.project ? `<p><strong>项目</strong>　${escapeHtml(v2.project.name)}</p>` : ""}
+<p><strong>岗位基准</strong>　${escapeHtml(v2.jdLabel)}</p>
+${v2.jdSource === "role-baseline" ? '<p class="tip">此计划基于 AI 生成的通用岗位画像。拿到真实 JD 后可重新核对。</p>' : ""}
+<p><strong>检查范围</strong>　${escapeHtml(report.scope)}</p>
+${renderImprovementChecklist(v2.improvementGroups)}
+</main>
+</body>
+</html>
+`;
+}
 
 // 面试前 10 分钟用的一页速查：单栏、大字号、可打印。
 export function renderReportHtmlBrief(report, v2) {

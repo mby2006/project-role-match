@@ -74,9 +74,13 @@
 |---|---|---|---|
 | `schemaVersion` | `"2"` | 是 | 显式声明，不靠字段推断 |
 | `jd` | 对象 | 是 | 岗位要求清单，见下 |
-| `candidate` | 对象 | 是 | 求职者上下文，三项必填但值可为空数组 |
+| `candidate` | 对象 | 是，`improve` 可省略 | 求职者上下文，三项必填但值可为空数组 |
 | `project` | 对象 | 否 | 简历项目经历的项目信息，见下；建议填，缺省时该段只剩 bullet |
-| `decision` | 对象 | 是 | 决策卡数据源，见下 |
+| `roleFit` | 对象 | 否 | 项目优先的「这个项目适合投什么岗」，见下 |
+| `targets` | 数组 | 否 | 多 JD 对比，最多 4 个目标，见下 |
+| `portfolio` | 对象 | 否 | 多项目 portfolio 汇总，见下 |
+| `knowledgeMap` | 数组 | 否 | 八股/知识地图，五类核心主题，见下 |
+| `decision` | 对象 | 是，`improve` 可省略 | 决策卡数据源，见下 |
 
 **`jd`**（岗位基准）：
 
@@ -89,6 +93,8 @@
   - `level`：`"verified"`｜`"partial"`｜`"unverified"`｜`"not-implemented"` —— 证据覆盖层级，由模型依据源码判定。**模型不填 `status`；脚本按下方映射表回填 `status`。** 若输入自带 `status` 且与映射结果不一致，报错。**层级与 `evidence[].layer` 必须自洽，脚本会确定性校验**：`verified` 要求引用里至少有一条 `implementation`，且至少有一条 `integration` 或 `runtime`（实现读到了，并且接进去了或跑过）；`partial` 只要求至少一条 `implementation`；只引入口（`entry`）的要求最多写 `unverified`。写错会直接报错并指出 `jd.items[i].level`。
   - `evidenceRefs`：只接受 `matches[].evidence[]` 中的源码证据 ID，格式为 `path:startLine`。ID 由脚本根据引用的路径和起始行号生成，模型应按该规则引用已有证据，不得自造 ID。`verified` 和 `partial` 至少需要一条；`unverified` 和 `not-implemented` 可留空，但留空时须在 `note` 写明缺口（strict 门禁会检查）。
   - `note`：可选说明；`unverified` / `not-implemented` 且 `evidenceRefs` 为空时须填写缺口说明。
+  - `keywords`：非空单行字符串数组。写简历时为每条必备要求提取实际 JD 关键词。每个词应至少出现在一条可复制的 bullet 正文中，不同词可以落在不同条目。历史输入可省略，回执会标记未配置。
+  - `remediation`：补强方案，适用于 `partial`、`unverified`、`not-implemented`。字段见下方「补强清单」。
 
 映射表（固定常量，脚本执行）：`verified→已证实`、`partial→部分证实`、`unverified→未证实`、`not-implemented→明确未实现`。`unverified` 与 `not-implemented` 的条目会被脚本并入 `gaps`。
 
@@ -108,7 +114,39 @@
 - `stack`（可选）：技术栈字符串数组，如 `["Node.js", "Express", "PostgreSQL"]`。
 - `repo`（可选）：仓库地址，按原文展示，报告不会把它变成外链。
 
-这些字段由 Agent 从 `package.json`、`pom.xml`、`build.gradle`、Git remote 等自动读取并填写，不需要学生手写；读不到就留空，不要编造项目名或时间。报告在「求职交付物」开头生成「简历项目经历（可直接复制）」：项目名 + 角色/时间 + 技术栈 + 干净 bullet，来源与口径收在下面折叠的「核查版」里；HTML 另带一键复制。
+Agent 从项目清单和 Git remote 读取可核实的项目信息，角色、时间和个人职责以用户确认的材料为准。未知字段可省略。Markdown 纯文本块和 HTML 复制按钮共用同一份项目名、类型、角色、时间、技术栈、仓库和 bullet。证据与检查结果在复制块之后。
+
+**`roleFit`**（项目优先：这个项目适合投什么岗，可选）：
+
+| 字段 | 必填 | 说明 |
+|---|---|---|
+| `note` | 否 | 判定口径说明，缺省用「按本项目源码的证据强度判断」 |
+| `roles` | 是 | 1–6 个方向，每项 `{ role, fit, why, gaps[], evidenceRefs[] }` |
+
+- `fit`：`"strong"`（强）｜`"medium"`（中）｜`"weak"`（弱）。**`strong` 的 `evidenceRefs` 至少要有一条 `implementation` 层引用**，只读到入口最多写 `medium`；`medium` 至少一条源码引用；`weak` 可以不挂引用，用来明确劝退。
+- `why` 写证据支撑的判断，`gaps` 写这个方向的短板。方向名不得重复。
+
+**`targets`**（多 JD 对比，可选，最多 4 个）：
+
+每个目标 `{ id, label, source, verdict?, items[] }`，`source` 为 `"user-provided"` 或 `"role-baseline"`。`items` 与 `jd.items` 结构相同（`id`/`text`/`priority`/`level`/`evidenceRefs`/`note`），**共用同一份证据索引**，所以层级规则完全一致：`verified` 需实现 + 接入/运行，`partial` 需实现，只引入口最多 `unverified`。`status` 同样不许手填。`verdict` 选填，缺省时报告按必备项缺口自动生成结论。当前 `jd` 会作为「本次基准」一起进对比表。
+
+**`portfolio`**（多项目 portfolio，可选）：
+
+`{ note?, projects[] }`，每个项目 `{ name, role?, period?, headline, stack?[], bestFor?[], note? }`。**只做汇总，不跨仓库核对源码**，报告会显式标注「其他项目是汇总信息」；项目名不得重复。当前项目自动作为「本次核对」一行排在最前。
+
+**`knowledgeMap`**（八股/知识地图，可选）：
+
+数组，每个主题：
+
+- `topic`：主题名，单行、不重复，如「组合唯一约束与索引」。
+- `category`：`"index"`（索引）｜`"transaction"`（事务隔离）｜`"lock"`（锁）｜`"cache"`（缓存）｜`"mq"`（MQ）｜`"concurrency"`｜`"api"`｜`"other"`。**前五类是核心主题**，提供 `knowledgeMap` 时每类都要么有主题、要么在 `gaps` 里出现对应中文名（「索引」「事务隔离」「锁」「缓存」「MQ」），否则 strict 下 `practice` 门禁报错。
+- `level`：本项目对该主题的证据深度，规则与 JD 条目一致（`verified` 需实现 + 接入/运行，`partial` 需实现）。**`level` 说的是「本项目有没有证据」，不是知识点难不难**：项目没做过缓存就写 `unverified`。
+- `evidenceRefs`：源码证据 ID；`unverified` / `not-implemented` 且没有引用时必须写 `note` 说明项目缺什么。
+- `projectHook`：单行，这个主题在项目里的落点（没做过就写「本项目没有缓存层」）。
+- `points`：1–8 条要点，每条单行。
+- `questions`：0–3 道练习题，`{ question, answer, whenUnknown? }`，与主问题同口径。
+
+这份数据同时驱动报告里的「八股/知识地图」区块和 `-drill.html` 练习页；`unverified` 的主题在页面上标「通用八股」，提醒学生只讲原理、不要往项目上靠。
 
 **`decision`**（决策卡）：
 
@@ -132,7 +170,7 @@
 - `scripts`：`{ "1min": "...", "3min": "...", "5min": "..." }` 三个键必填，分时长讲稿。**讲稿正文里的量化数字同样要挂指标**：某档讲稿出现百分比、QPS、次数等量化表述时，该档 `scriptRefs` 必须至少有一条 `candidate.metrics[]` 引用，否则报错。**`5min` 还可以写成对象**：`{ "opening": "...", "implementation": "...", "tradeoffs": "...", "limits": "...", "verification": "..." }`（开场/实现/取舍/边界/验证），至少一段、每段非空，其他键名会报错。分段只影响渲染，`scriptRefs.5min` 仍是一组引用；`trigger` 可落在任意一段。
 - `scriptRefs`：对象，键必须恰好为 `1min`、`3min`、`5min`。每个键对应至少含一条引用的字符串数组，可引用源码证据 ID（`path:startLine`）、`candidate.contribution[].id`（`contrib-*`）或 `candidate.metrics[].id`（`metric-*`）。讲稿中出现「我负责」「团队实现」等贡献表述时，该段必须引用至少一条 `contribution`。Markdown 和 HTML 均在讲稿正文后展示「依据」。
 - `resumeBullets`：数组，每项（**层标签必须有对应证据，不能只当形容词**）：
-  - `text`：bullet 正文。
+  - `text`：纯文本 bullet 正文，直接填写一句项目描述。CLI 将换行和连续空白合并为一个空格。
   - `layer`：`"source"`（源码可证）或 `"user-confirmed"`（用户确认）。`source` 的 `evidenceRefs` 至少要有一条源码引用；`user-confirmed` 至少要有一条 `candidate.contribution[]` 或 `candidate.metrics[]` id。缺了直接报错——「源码可证」不能空口说，「用户确认」不能没有你确认过的那条。
   - `evidenceRefs`：字符串数组，可引用源码证据 ID（`path:startLine`）、`candidate.contribution[].id` 或 `candidate.metrics[].id`。
   - `kind`：`"result"`（成果型）或 `"behavior"`（行为型）。`kind=result` 时 `result` 必填。
@@ -140,12 +178,28 @@
   - `metricsRefs`：可选字符串数组。
   - `layer=source` 时，`text` 禁止使用第一人称贡献表述（`我/本人/我们/团队` + 参与、设计、实现、编写、负责、开发、主导、搭建、优化、完成、维护、协助、重构、改造、部署、上线、迁移、接入等动词），`result` 必须省略。`kind=result` 时须使用 `layer=user-confirmed`，并在 `metricsRefs` 中引用已有指标。
 - `followups`：数组（追问树），每项 `{ "parentIndex": 0, "question": "...", "answer": "...", "whenUnknown": "不会时怎么答" }`，`parentIndex` 落在 `questions` 下标范围内。
+  - **支持 2–3 层**：再给 `parentFollowup`（整数，指向同一数组里**更早**的一条追问），这条追问就挂在它下面，承接文案换成上一条追问。层级最多三层（主问题 → 追问 → 追问的追问 → 第三层追问），第四层直接报错；`parentFollowup` 必须小于自身下标，指向自己或后面的条目会报错。子追问继承祖先的 `parentIndex`，所以讲稿打断点、速查卡分组都不用改。渲染时按父子顺序展开并标 `L2`/`L3`，输入数组顺序不必是树顺序。
   - `trigger`（可选）：讲稿里会引出这个追问的原句片段，必须**逐字出现在某一档 `scripts` 中**（校验会核对，不在讲稿里直接报错）。填了之后，报告在讲稿该处标〔追问N〕、在该档讲稿下列出「可能被追问」清单，追问树里也会标出对应打断点。建议取不含 `**`、反引号等格式标记的连续句子，便于精确定位。
-- `questions[].whenUnknown`（可选）：主问题的「不会时怎么答」。渲染在「面试追问与答题要点」每条答案下方，与追问树同口径。主问题答案先讲本项目源码能证实的行为，再讲通用原理；通用原理须显式标注「通用原理」，报告也会提示这部分不计入项目证据。
+- `questions[].whenUnknown`（可选，主打亮点在 strict 下必填）：主问题的「不会时怎么答」。渲染在「面试追问与答题要点」每条答案下方，与追问树同口径。主问题答案先讲本项目源码能证实的行为，再讲通用原理；通用原理须显式标注「通用原理」，报告也会提示这部分不计入项目证据。主打亮点的任一主问题缺这个字段，`practice` 门禁在 strict 下报错、standard 下警告；其他匹配点只警告。
 
 `matches` 的公共字段（`title`/`category`/`requirement`/`finding`/`analysis`/`interview`/`questions`/`evidence`）要求与 v1 相同。v2 里这些字段不是附录：`interview` 与 `questions[].answer` 会和 `analysis` 一起挂在该匹配点首次出现的那条岗位要求下；后续引用同一证据的要求只写「详见 JD-01」。所以主问题答案是必看内容，不是可选装饰——`questions` 少于 3 道在 strict 下会被拦。`gaps` 必填（`matches` 为空时至少 1 条）。
 
 `gaps` 在 v2 渲染时归入「面试时说明即可」一档；`jd.items[]` 里 `unverified` / `not-implemented` 的条目会按 `priority` 自动分到「现在就该补」（必备）和「有余力再补」（加分）。所以**硬缺口要写进 `jd.items[]`**，`gaps` 只放没有对应岗位要求的边界（接入、运行结果、个人职责），同一件事不要两处都写。
+
+### 补强清单
+
+把方案写到对应的 `jd.items[].remediation`。没有对应岗位要求的缺口可在 `gaps` 中写成 `{"text":"待核实事项","remediation":{...}}`。完整版会渲染已填写的方案，同时兼容旧版字符串 `gaps`。`improve` 阶段要求每个非 `verified` 的 JD 条目和每条 `gaps` 都有方案。
+
+| 字段 | 类型 | 要写的内容 |
+| --- | --- | --- |
+| `files` | 非空字符串数组 | 要改动、新增或用于记录证据的项目相对文件路径 |
+| `changes` | 非空字符串数组 | 具体实现、测试用例、压测场景或迁移步骤 |
+| `commands` | 非空字符串数组 | 从目标项目根目录运行的验证命令，按执行顺序排列 |
+| `metrics` | 非空字符串数组 | 需要实测并记录的指标及口径 |
+| `estimate` | 非空单行字符串 | 预计耗时，例如「半天」 |
+| `done` | 非空字符串数组 | 可验证的验收条件，例如断言、阈值、需保存的结果 |
+
+数组元素须为非空单行字符串。拟新增文件允许当前不存在。命令、验收阈值和时间均作为计划展示。
 
 简历 bullet 的 `text`、`result`、任一段 `scripts` 正文、`matches[].interview`，以及 `questions[].answer`、`followups[].answer` 包含 `candidate.avoid[].text` 时，输入校验会指出字段路径和命中的原文。比较前会合并连续空白、去除首尾空白并转为小写。上述约束在 standard 和 strict 下均为硬错误。
 
@@ -243,14 +297,16 @@
 
 标题重复在两种模式下都会拒绝。schemaVersion 2 的字段级校验在引用核对之后、门禁之前独立进行，不进 `quality`、不进回执。引用校验或门禁失败时返回非零退出码，不写文件。
 
-schemaVersion 2 追加两道门禁：
+schemaVersion 2 按报告阶段启用额外门禁。
 
 - `jd-evidence` 要求每条岗位要求有结论。`verified` / `partial` 须有至少一条源码引用，且引用层级要支撑该结论（`verified` = 实现 + 接入或运行，`partial` = 实现），由前置校验保证，不满足直接报错、不进入门禁。`unverified` / `not-implemented` 须有至少一条源码引用或非空的 `note`，两者均缺失时 standard 给警告，strict 报错。`checked` 是有结论的岗位要求数，`total` 是岗位要求总数。
 - `deliverables` 只检查 `decision.highlights` 中的主打亮点。每条亮点须有至少 2 处不同位置的源码引用，按 `path:startLine` 去重。证据不足时 standard 给警告，strict 报错。缺少简历 bullet 或追问树时，standard 给警告、strict 报错。`checked` 只统计证据数量达标的亮点，`total` 是主打亮点总数。
+- `resume` 在有主打亮点的完整版启用。长度建议 20–80 字，按 Unicode 码点计数，空白不计。超出范围或以「负责」「参与」「使用」开头时提示改写。关键词匹配忽略大小写、全半角和连续空白，英语词按词边界匹配。只统计复制块中的 bullet 正文，元数据、核查版和非主打亮点的 bullet 不计。已证实或部分证实的必备项缺词时，standard 提示、strict 拦截。未配置关键词或缺少项目证据的未覆盖项在两种模式下均提示。
+- `practice` 在完整版启用，管练面试的四件事：主打亮点的主问题缺 `whenUnknown`（strict 报错，其他匹配点只警告）；`knowledgeMap` 缺索引/事务隔离/锁/缓存/MQ 任一类且没在 `gaps` 写明（strict 报错）；追问树只有一层、讲稿预计时长超出目标 20%、完全没填 `knowledgeMap`（只警告）。`checked` 是有兜底说法的主问题数，`total` 是主问题总数；另附 `whenUnknown`、`followupDepth`、`knowledge` 三个明细。
 
 ## 输出
 
-`check` 校验输入与源码，`write` 校验通过后保存同名 Markdown、独立 HTML 和门禁回执。成功时标准输出为 JSON，含 `ok`、`matches`、`citations`、`quality`；写入时另含 `path`（Markdown）、`htmlPath`、`receiptPath`。`quality` 含 `profile`、`ok`、`gates`、`errors`、`warnings`。失败时返回非零退出码并输出原因。`schemaVersion` 不出现在 stdout 与回执中。
+`check` 校验输入与源码，`write` 校验通过后保存同名 Markdown、独立 HTML 和门禁回执；完整版另存 `-drill.html` 交互式练习页（遮答案、自评会/模糊/不会，进度存浏览器 `localStorage`）。成功时标准输出为 JSON，含 `ok`、`matches`、`citations`、`quality`；写入时另含 `path`（Markdown）、`htmlPath`、`receiptPath`，有练习页时加 `drillPath` 与 `drillItems`。`quality` 含 `profile`、`ok`、`gates`、`errors`、`warnings`。失败时返回非零退出码并输出原因。`schemaVersion` 不出现在 stdout 与回执中。
 
 **`check --format markdown`** 直接输出报告正文（与 `.md` 同源），供纯聊天交付使用，避免 Agent 自己重渲染后与校验结果不一致；`--format json` 是默认值，只允许 `json`/`markdown`，`write` 不接受 `markdown`。
 
@@ -258,13 +314,26 @@ schemaVersion 2 追加两道门禁：
 
 加 `--json-errors` 时，失败信息改为向 stderr 输出单行 JSON：`{"ok":false,"code":"V2_INPUT","field":"matches[0].pitch","message":"..."}`。`field` 是出错的字段路径，`code` 为 `V2_INPUT`（v2 字段校验）或 `ERROR`（门禁、文件与参数错误）。不加该参数时输出人类可读文本加一行中文指引。
 
+### 两次报告对比（`compare`）
+
+```sh
+node "<Skill目录>/bin/project-role-match.mjs" compare \
+  --root "<项目根目录>" --before "<旧回执>" --after "<新回执>" [--format json|markdown]
+```
+
+读两份 `write` 产生的回执，逐条比较岗位要求的层级变化（提升/下降/新增/移除）、必备与加分项的覆盖数、亮点增减、证据量与「仍未解决」。输出写到 `.project-role-match/`，文件名带 `-compare` 后缀；只产出 `.md` 与 `.html`，不写回执——它是派生视图，不是新的分析结论。`--format markdown` 直接打印正文，便于聊天交付。
+
+对比依赖回执里的 `jd.items`：**旧版回执没有这一块，会直接报错**，重新跑一次报告再比。对比不重读源码，源码是否仍然对得上用 `verify --check-sources`。
+
 ### 分阶段交付（`--stage`）
 
 `--stage card` 只输出决策卡版：决策卡、岗位要求逐条对照、待核实，**不渲染下钻**（项目做法/分析/面试讲法/主问题都不出现），一屏能看完；也**不要求** `scripts`/`scriptRefs`/`resumeBullets`/`followups`，门禁跳过 `deliverables`（共五道）。此时 `decision.highlights` 仍需 `pitch`（一句话亮点），否则决策卡只有标题。产物文件名带 `-card` 后缀，回执记录 `"stage": "card"`。
 
 `--stage brief` 输出一页面试速查卡：项目名/角色/技术栈一行（取自 `project`，未填则不显示）、行动建议、每个亮点一句话与首条证据、该亮点的**主问题与答法**（`questions[]`，含 `whenUnknown` 的「不会时怎么答」，与完整版同口径）、最多两个可能被追问的问题、「答不上来时」的说法（取自 `followups[].whenUnknown`）、**不要主动展开**（`avoid`）与**被问到要如实说明**（`gaps`）分列、通用画像时的岗位基准警示。文件名带 `-brief`，门禁同样跳过 `deliverables`；`followups` 缺失时只是不显示追问区块，不报错，主问题照常输出。
 
-`--stage full`（默认）产出完整作战包。`card` 与 `brief` 仅适用于 `schemaVersion: "2"`。
+`--stage improve` 输出专门的补强清单，按必备要求、加分要求、其他待核实事项排序。支持 `check --format markdown`，`write` 产物带 `-improve` 后缀。输入保留 `role`、`basis`、`scope`、`jd`、`matches`、`gaps`；匹配点只需 `title` 和 `evidence`。`candidate`、`decision` 和面试交付物可以省略。此阶段校验引用、匹配点标题唯一性、JD 证据和补强字段。
+
+`--stage full`（默认）产出完整作战包。其他阶段适用于 `schemaVersion: "2"`。
 
 ### 回执
 
@@ -273,8 +342,11 @@ schemaVersion 2 追加两道门禁：
 - `schema`、`tool`、`generatedAt`、`ok`
 - `role`、`basis`、`scope`、`revision`、`declaredCoverage`
 - `summary`：`matches`、`citations`、`questions`、`categories`、`gaps`
-- `quality` 含 `profile`、`ok`、`gates`、`errors`、`warnings`。v1 的 `gates` 依次为 `citations`、`structure`、`questions`、`coverage`，v2 在其后追加 `jd-evidence`、`deliverables`，共六道。每项含 `status`（`pass`/`warn`/`fail`）、自己的计数和 `issues`
-- `artifacts`：Markdown 和 HTML 的 `path`（项目根目录相对路径）、`sha256`、`bytes`
+- `jd`（v2）：`source`、`label` 与逐条 `{ id, text, priority, level }`。**这是 `compare` 的输入**：只记结论不记源码，所以对比不需要重读仓库。
+- `coverage`（v2）：必备/加分项的已证实、部分证实、未证实、未实现计数。
+- `highlights`（v2）：主打亮点标题；`project`（v2）：项目名/角色/时间。
+- `quality` 含 `profile`、`ok`、`gates`、`errors`、`warnings`。v1 的 `gates` 依次为 `citations`、`structure`、`questions`、`coverage`。v2 按阶段启用上文列出的门禁。每项含 `status`（`pass`/`warn`/`fail`）、自己的计数和 `issues`。
+- `artifacts`：Markdown、HTML 与（完整版）drill 页的 `path`（项目根目录相对路径）、`sha256`、`bytes`
 
 回执只在 `write` 成功时写入；`check` 不写文件但返回同样的 `quality` 对象。
 
@@ -315,5 +387,11 @@ CLI 的报错主体是英文（便于跨语言环境检索），下表给出中�
 | `none of decision.highlights ... is backed by a verified or partial must-have` | 建议「现在投」，但亮点只挂在加分项上 | 把亮点挂到已证实/部分证实的必备项，或改成 `improve` |
 | `metricsRefs is empty` | 成果型 bullet 没有量化来源 | 补 `metricsRefs` 指向 `candidate.metrics[]`，或改 `kind=behavior` |
 | `contains excluded candidate.avoid text` | 命中了“不想讲”的内容 | 删掉该表述，或调整 `candidate.avoid` |
+| `parentFollowup must reference an earlier followup index` | 子追问指向了自己或后面的条目 | 改成更早的下标（0 起），顺序按「父在前、子在后」排 |
+| `nests 4 levels deep` | 追问树超过三层 | 把第四层并进第三层的答案里，树最多三层 |
+| `knowledgeMap[i].note is required when level is "unverified"` | 没证据的主题也没写缺口 | 补 `note`（如「本项目未使用缓存」）或补源码引用 |
+| `knowledgeMap[i].category must be one of` | 分类拼错 | 只能是 index/transaction/lock/cache/mq/concurrency/api/other |
+| `fit is "strong" but evidenceRefs contain no "implementation" layer citation` | 「强」方向只有入口证据 | 补处理器/DDL 等实现层引用，或降为 `medium` |
+| `carries no jd.items`（compare） | 旧回执没有逐条结论 | 用当前版本重跑一次报告，再对比新旧回执 |
 | `Quality gate failed (strict)` | 质量门禁未通过 | 按下方逐条 `- ` 提示定位；只想先出稿可用 `--quality standard` |
 | `ERR_MODULE_NOT_FOUND` | 安装不完整，`bin/` 少了模块 | 重新复制整个 `project-role-match/` 目录，不要只挑文件 |

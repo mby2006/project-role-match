@@ -656,6 +656,95 @@ test("write --stage card rejects schemaVersion 1 input", async (t) => {
   );
 });
 
+test("resume audit checks only copied bullets and distinguishes evidence gaps", async (t) => {
+  const folder = await workspace(t);
+  const change = (report, covered) => {
+    report.jd.items[0].keywords = covered ? ["Node.js", "C++"] : ["JAVA", "Node.js", "C++"];
+    report.jd.items[1].keywords = covered ? ["唯一约束"] : ["唯一约束", "Express"];
+    report.jd.items[2].priority = "must";
+    report.jd.items[2].keywords = ["并发压测"];
+    const [first, second] = report.matches[0].resumeBullets;
+    first.text = "（负责）JavaScript";
+    second.text = "参与用 Ｎｏｄｅ．ｊｓ 和 C++ 测试唯一约束。" + "补".repeat(80);
+    report.matches[0].resumeBullets.push({ ...first, text: "使用预约数据" });
+  };
+  const manifest = await draftV2(folder, (report) => change(report, false));
+  const root = join(folder, "project");
+  await copyV2Project(root);
+  const written = JSON.parse((await invoke("write", root, manifest, cli, ["--quality", "standard"])).stdout);
+  const gate = written.quality.gates.find(({ id }) => id === "resume");
+  assert.deepEqual(gate.mustKeywords, { covered: 3, total: 6, unconfigured: 0 });
+  const notices = gate.issues.map(({ message }) => message).join("\n");
+  for (const opening of ["负责", "参与", "使用"]) assert.ok(notices.includes(`以「${opening}」开头`));
+  assert.match(notices, /建议 20–80 字/);
+  const md = await readFile(written.path, "utf8");
+  assert.match(md, /JAVA（未覆盖）/);
+  assert.match(md, /Express（未覆盖）/);
+  assert.match(md, /Node\.js（第 2 条）/);
+  assert.match(md, /并发压测（未覆盖，待补项目证据）/);
+  await assert.rejects(invoke("check", example, manifest, cli, ["--quality", "strict"]), /必备关键词「JAVA」未覆盖/);
+  const evidenced = await draftV2(folder, (report) => change(report, true));
+  const success = JSON.parse((await invoke("check", example, evidenced, cli, ["--quality", "strict"])).stdout);
+  assert.match(success.quality.warnings.join("\n"), /并发压测.*补充项目证据/);
+});
+
+test("write --stage improve renders the checklist without interview input and verifies its receipt", async (t) => {
+  const folder = await workspace(t);
+  const root = join(folder, "project");
+  await copyV2Project(root);
+  const manifest = await draftV2(folder, (report) => {
+    delete report.decision;
+    delete report.candidate;
+    report.matches = report.matches.map(({ title, evidence }) => ({ title, evidence }));
+    report.jd.items[2].level = "not-implemented";
+    report.gaps[0].remediation.commands.push('node -e "console.log(<script>)"');
+  });
+  const flags = ["--quality", "strict", "--stage", "improve"];
+  const written = JSON.parse((await invoke("write", root, manifest, cli, flags)).stdout);
+  const markdown = await readFile(written.path, "utf8");
+  const html = await readFile(written.htmlPath, "utf8");
+  const receipt = JSON.parse(await readFile(written.receiptPath, "utf8"));
+  assert.match(written.path, /-improve\.md$/);
+  assert.equal(receipt.stage, "improve");
+  assert.deepEqual(receipt.quality.gates.map(({ id }) => id), ["citations", "structure", "jd-evidence"]);
+  assert.equal((await invoke("check", root, manifest, cli, [...flags, "--format", "markdown"])).stdout, markdown);
+  assert.match(markdown, /### 必备要求[\s\S]*- \[ \] \*\*JD-02.*部分证实/);
+  assert.match(markdown, /### 加分要求[\s\S]*- \[ \] \*\*JD-03.*明确未实现/);
+  assert.match(markdown, /### 其他待核实事项[\s\S]*- \[ \] /);
+  assert.equal([...html.matchAll(/<input type="checkbox">/g)].length, 3);
+  assert.match(html, /&lt;script&gt;/);
+  assert.doesNotMatch(html, /<script>|简历项目经历|追问树|JD-01/);
+  for (const label of ["修改文件", "改动与验证场景", "运行命令", "记录指标", "预计耗时", "完成标准"]) {
+    assert.ok(markdown.includes(label));
+    assert.ok(html.includes(label));
+  }
+  const verified = await run(process.execPath, [cli, "verify", "--root", root, "--receipt", written.receiptPath]);
+  assert.equal(JSON.parse(verified.stdout).ok, true);
+});
+
+test("improve requires actionable remediation for every gap and handles a fully verified report", async (t) => {
+  const folder = await workspace(t);
+  const flags = ["--stage", "improve", "--json-errors"];
+  for (const [change, field] of [
+    [(report) => { delete report.jd.items[1].remediation; }, "jd.items[1].remediation"],
+    [(report) => { report.gaps[0] = report.gaps[0].text; }, "gaps[0].remediation"],
+    [(report) => { report.jd.items[2].remediation.commands = []; }, "jd.items[2].remediation.commands"],
+    [(report) => { report.jd.items[2].remediation.files = ["../outside.mjs"]; }, "jd.items[2].remediation.files[0]"],
+  ]) {
+    const manifest = await draftV2(folder, change);
+    await assert.rejects(invoke("check", example, manifest, cli, flags), (error) => {
+      assert.equal(JSON.parse(error.stderr).field, field);
+      return true;
+    });
+  }
+  const clean = await draftV2(folder, (report) => {
+    report.jd.items = report.jd.items.filter(({ level }) => level === "verified");
+    report.gaps = [];
+  });
+  const result = await invoke("check", example, clean, cli, [...flags, "--format", "markdown"]);
+  assert.match(result.stdout, /当前检查范围内没有待补强的缺口/);
+});
+
 test("schemaVersion 2 accepts an empty highlight list and skips the deliverables section", async (t) => {
   const folder = await workspace(t);
   const root = join(folder, "project");
@@ -704,7 +793,7 @@ test("schemaVersion 2 produces the four-section interview pack", async (t) => {
   assert.ok(md.indexOf("## 30 秒决策卡") < md.indexOf("## 岗位基准与检查范围"));
   assert.match(md, /\*\*目录\*\*　\[30 秒决策卡\]\(#30-秒决策卡\)/);
   // 简历项目经历：干净 bullet 一段可复制，来源与口径下沉到核查版。
-  assert.match(md, /### 简历项目经历（可直接复制）[\s\S]*\*\*项目\*\*　预约样例 bookings（课程项目）[\s\S]*\*\*技术栈\*\*　Node\.js、Express、PostgreSQL[\s\S]*#### 核查版（来源与口径，不要粘进简历）/);
+  assert.match(md, /### 简历项目经历（可直接复制）\n\n~~~text\n项目：预约样例 bookings（课程项目）\n角色：后端开发（独立完成）\n时间：2026.03–2026.06\n技术栈：Node\.js、Express、PostgreSQL\n仓库：git@github\.com:example\/bookings\.git/);
   const resultLine = "量化结果：重复预约从 3 次/日降到 0";
   const metricLine = "量化来源（重复预约数）：3 次/日降到 0 ｜ 来源：自报 ｜ 口径：本地测试环境，改造前后各一周的人工统计";
   const quoteLine = "已确认原话：「那个唯一约束Migration是我自己写的」（对话）";
@@ -728,8 +817,8 @@ test("schemaVersion 2 produces the four-section interview pack", async (t) => {
   ]) {
     assert.equal(md.split(answer).length - 1, 1, `answer should render exactly once: ${answer}`);
   }
-  // 主问题的 whenUnknown 与追问树同口径显示「不会时怎么答」：2 道主问题 + 2 条追问。
-  assert.equal([...md.matchAll(/不会时：/g)].length, 4);
+  // 主问题的 whenUnknown 与追问树、知识地图同口径显示「不会时怎么答」：3 道主问题 + 4 条追问 + 5 道八股。
+  assert.equal([...md.matchAll(/不会时：/g)].length, 12);
   // 5 分钟讲稿按「开场/实现/取舍/边界/验证」分段，方便逐段练。
   assert.match(md, /\*\*5 分钟\*\*[\s\S]*\*\*开场\*\*[\s\S]*\*\*实现\*\*[\s\S]*\*\*取舍\*\*[\s\S]*\*\*边界\*\*[\s\S]*\*\*验证\*\*/);
   // gaps 只在待核实里出现，不再混进禁区。
@@ -763,12 +852,15 @@ test("schemaVersion 2 produces the four-section interview pack", async (t) => {
   assert.match(html, /<section class="card resume" id="resume">/);
   assert.match(html, /data-copy="resume-plain"/);
   assert.match(html, /<pre id="resume-plain" class="resume-plain" hidden>项目：预约样例 bookings（课程项目）/);
+  const copied = html.match(/<pre id="resume-plain" class="resume-plain" hidden>([\s\S]*?)<\/pre>/)?.[1];
+  assert.equal(copied, resumeBlock.match(/~~~text\n([\s\S]*?)\n~~~/)?.[1]);
   assert.match(html, /<details class="audit"><summary>核查版：来源与口径（不要粘进简历）<\/summary>/);
   const scriptRefs = '<div class="script-refs">依据：<code>bookings.mjs:2</code>、<code>bookings.mjs:6</code>、<code>schema.sql:5</code></div>';
   assert.equal(html.split(`${scriptRefs}</details>`).length - 1, 3);
   assert.equal([...html.matchAll(/<h3>面试讲法<\/h3>/g)].length, 1);
   assert.equal([...html.matchAll(/<h3>面试追问与答题要点<\/h3>/g)].length, 1);
-  assert.equal([...html.matchAll(/<details class="qa">/g)].length, 3);
+  // 主问题 3 道 + 知识地图 6 道，都用同一套折叠问答渲染。
+  assert.equal([...html.matchAll(/<details class="qa">/g)].length, 9);
   assert.ok(html.includes('<a href="#jd-JD-01">JD-01</a>「防止重复预约」'));
   assert.equal([...html.matchAll(/不会时：这份样例里我只读到建表定义/g)].length, 1);
   assert.doesNotMatch(html, /https?:\/\//);
@@ -1005,11 +1097,11 @@ test("schemaVersion 2 keeps version out of stdout and receipt", async (t) => {
   assert.doesNotMatch(receiptText, /schemaVersion/);
   const receipt = JSON.parse(receiptText);
   assert.deepEqual(receipt.quality.gates.map(({ id }) => id), [
-    "citations", "structure", "questions", "coverage", "jd-evidence", "deliverables",
+    "citations", "structure", "questions", "coverage", "jd-evidence", "deliverables", "resume", "practice",
   ]);
   assert.deepEqual(
     receipt.quality.gates.slice(4).map(({ status, checked, total }) => [status, checked, total]),
-    [["pass", 3, 3], ["pass", 1, 1]],
+    [["pass", 3, 3], ["pass", 1, 1], ["pass", 2, 2], ["pass", 3, 3]],
   );
 });
 
@@ -1213,4 +1305,106 @@ test("a user-provided JD is labelled as such, not a generic baseline", async (t)
   assert.doesNotMatch(md, /这不是目标公司的真实 JD/);
   assert.match(md, /\*\*岗位基准\*\*　目标公司 JD/);
   assert.doesNotMatch(md, /AI 依据岗位名称生成/);
+});
+
+test("schemaVersion 2 writes a drill page and verify checks it", async (t) => {
+  const folder = await workspace(t);
+  const root = join(folder, "project");
+  await copyV2Project(root);
+  const written = JSON.parse((await invoke("write", root, v2Input, cli, ["--quality", "strict"])).stdout);
+  assert.match(written.drillPath, /\.drill\.html$/);
+  assert.equal(written.drillItems, 13);
+
+  const drill = await readFile(written.drillPath, "utf8");
+  assert.match(drill, /面试练习 · Java 后端工程师/);
+  assert.match(drill, /<div class="answer" hidden>/);
+  assert.match(drill, /project-role-match-drill:v1/);
+  assert.doesNotMatch(drill, /https?:\/\//);
+
+  const receipt = JSON.parse(await readFile(written.receiptPath, "utf8"));
+  assert.match(receipt.artifacts.drill.path, /\.drill\.html$/);
+  const verified = JSON.parse((await verifyCommand(root, written.receiptPath)).stdout);
+  assert.equal(verified.artifacts.drill.status, "match");
+
+  // 报告与 drill 互相能找到：markdown 给出文件名，html 带练习入口。
+  const md = await readFile(written.path, "utf8");
+  assert.match(md, /-drill\.html/);
+  const html = await readFile(written.htmlPath, "utf8");
+  assert.match(html, /data-drill-link/);
+  assert.match(html, /id="role-fit"/);
+  assert.match(html, /id="targets"/);
+  assert.match(html, /id="portfolio"/);
+  assert.match(html, /id="knowledge"/);
+});
+
+test("write --stage card skips the drill page", async (t) => {
+  const folder = await workspace(t);
+  const root = join(folder, "project");
+  await copyV2Project(root);
+  const written = JSON.parse((await invoke("write", root, v2Input, cli, ["--quality", "strict", "--stage", "card"])).stdout);
+  assert.equal(written.drillPath, undefined);
+  const receipt = JSON.parse(await readFile(written.receiptPath, "utf8"));
+  assert.equal(receipt.artifacts.drill, undefined);
+});
+
+test("compare reports what changed between two receipts", async (t) => {
+  const folder = await workspace(t);
+  const root = join(folder, "project");
+  await copyV2Project(root);
+  const written = JSON.parse((await invoke("write", root, v2Input, cli, ["--quality", "strict"])).stdout);
+  const after = JSON.parse(await readFile(written.receiptPath, "utf8"));
+
+  // 造一份「上次」回执：两条必备都没证实、没有亮点、证据更少。
+  const before = structuredClone(after);
+  before.generatedAt = "2026-11-20T09:00:00.000Z";
+  before.highlights = [];
+  before.summary.citations = 2;
+  for (const item of before.jd.items) {
+    if (item.priority === "must") item.level = "unverified";
+  }
+  const beforePath = join(folder, "before.receipt.json");
+  await writeFile(beforePath, JSON.stringify(before), "utf8");
+
+  const { stdout } = await run(process.execPath, [
+    cli, "compare", "--root", root, "--before", beforePath, "--after", written.receiptPath,
+  ]);
+  const compared = JSON.parse(stdout);
+  assert.equal(compared.ok, true);
+  assert.match(compared.headline, /必备项有证据 0\/2 → 2\/2/);
+  assert.equal(compared.upgraded, 2);
+  assert.equal(compared.remaining, 1);
+
+  const md = await readFile(compared.path, "utf8");
+  assert.match(md, /# 两次报告对比 · Java 后端工程师/);
+  assert.match(md, /\| JD-01 \| 具备接口设计与请求处理能力 \| 未证实 \| 已证实 \| ↑ 明显提升 \|/);
+  assert.match(md, /新增亮点：防止重复预约/);
+  const html = await readFile(compared.htmlPath, "utf8");
+  assert.match(html, /data-kind="upgraded"/);
+  assert.doesNotMatch(html, /https?:\/\//);
+});
+
+test("compare --format markdown prints the comparison instead of writing files", async (t) => {
+  const folder = await workspace(t);
+  const root = join(folder, "project");
+  await copyV2Project(root);
+  const written = JSON.parse((await invoke("write", root, v2Input, cli, ["--quality", "strict"])).stdout);
+  const { stdout } = await run(process.execPath, [
+    cli, "compare", "--root", root,
+    "--before", written.receiptPath, "--after", written.receiptPath,
+    "--format", "markdown",
+  ]);
+  assert.match(stdout, /# 两次报告对比/);
+  assert.match(stdout, /必备项有证据/);
+});
+
+test("compare rejects receipts without per-item conclusions", async (t) => {
+  const folder = await workspace(t);
+  const root = join(folder, "project");
+  await copyV2Project(root);
+  const legacy = join(folder, "legacy.receipt.json");
+  await writeFile(legacy, JSON.stringify({ schema: "project-role-match.receipt/1", ok: true }), "utf8");
+  await assert.rejects(
+    run(process.execPath, [cli, "compare", "--root", root, "--before", legacy, "--after", legacy]),
+    /carries no jd\.items/,
+  );
 });

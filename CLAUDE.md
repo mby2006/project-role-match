@@ -8,14 +8,14 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 输入顶层 `schemaVersion` 决定报告形态：`"2"` 生成证据化面试作战包（决策卡 → 岗位逐条对照 → 求职交付物 → 待核实），缺省或 `"1"` 生成旧版源码报告，仅为兼容历史输入保留。`=1` 的渲染、门禁与九个 golden 基线逐字节冻结，改动只能落在 `=2` 分支。
 
-报告写入目标项目的 `.project-role-match/`，每次 `write` 产出同名的 `.md`、`.html` 和 `.receipt.json`。该目录已被 `.gitignore` 忽略。
+报告写入目标项目的 `.project-role-match/`，每次 `write` 产出同名的 `.md`、`.html` 和 `.receipt.json`；v2 完整版另出 `-drill.html` 练习页。该目录已被 `.gitignore` 忽略。
 
 ## 常用命令
 
 所有命令从仓库根目录执行。没有构建、打包或 lint 步骤，CLI 是可直接运行的零依赖 Node ESM。
 
 ```sh
-npm test                                  # CLI + evidence + report-v2 + report-quality + golden + frozen + metadata 测试
+npm test                                  # CLI + evidence + report-v2 + report-quality + drill + compare + golden + frozen + metadata 测试
 node --test test/cli.test.mjs             # 只跑 CLI 测试
 node --test --test-name-pattern "strict" test/cli.test.mjs   # 只跑匹配的用例
 npm run test:golden                       # 只跑四个示例的 golden 测试
@@ -36,6 +36,10 @@ node project-role-match/bin/project-role-match.mjs write \
 
 node project-role-match/bin/project-role-match.mjs verify \
   --root examples/search --receipt "<write 返回的 receiptPath>"
+
+# 两次报告对比：读两份回执，输出层级变化
+node project-role-match/bin/project-role-match.mjs compare \
+  --root examples/booking --before <旧回执> --after <新回执>
 ```
 
 ## 架构
@@ -56,7 +60,7 @@ node project-role-match/bin/project-role-match.mjs verify \
 3. 逐条核对引用：文件存在、路径不越界、行号从 1 开始、摘录逐行完全匹配；换行统一为 LF
 4. `=2` 先做字段级校验（jd/candidate/decision/matches 新字段、证据引用命中、匹配度映射、量化数字来源），校验失败即非零退出、不写文件。随后运行质量门禁（`report-quality.mjs`）
 5. 渲染 Markdown 和独立 HTML：`=1` 用冻结的 `renderMarkdown`/`renderReportHtml`，`=2` 用 `renderMarkdownV2`/`renderReportHtmlV2`
-6. `write` 时用 `open(path, "wx")` 排他创建同一序号的 `.md`、`.html`、`.receipt.json`；遇到重名时清理本轮已创建的文件并尝试下一组序号。占用三个文件名后，依次写入 Markdown、HTML 和回执。捕获到写入错误时，会关闭文件句柄并尝试清理本轮创建的文件。以 `write` 成功返回作为完成标志，回执文件在写入内容前就已创建。
+6. `write` 时用 `open(path, "wx")` 排他创建同一序号的 `.md`、`.html`、`.receipt.json`（完整版多一个 `.drill.html`，顺序为 md → html → drill → receipt）；遇到重名时清理本轮已创建的文件并尝试下一组序号。占用三个文件名后，依次写入 Markdown、HTML 和回执。捕获到写入错误时，会关闭文件句柄并尝试清理本轮创建的文件。以 `write` 成功返回作为完成标志，回执文件在写入内容前就已创建。
 7. `verify` 时读取回执，校验 schema、质量状态、产物路径边界、文件存在性、SHA-256 和字节数
 
 关键设计：
@@ -70,11 +74,15 @@ node project-role-match/bin/project-role-match.mjs verify \
 - `schemaVersion` 不进 `quality`、不进回执、不进 stdout；回执 schema 恒为 `project-role-match.receipt/1`。`buildReceipt` 不感知版本。
 - `=1` 分支全部冻结：不加任何 warning、不改门禁、不改渲染、不改回执。新能力只能加在 `=2` 分支。
 - v1 HTML 使用冻结的 `stylesV1`，v2 HTML 使用独立的 `stylesV2Base` 和 `stylesV2`。v1 的九件 golden 由 SHA-256 清单锁定。
+- v2 的练面试与多岗位能力都在可选字段上：`knowledgeMap`（五类八股/知识地图）、`roleFit`、`targets`、`portfolio`，以及 `followups[].parentFollowup`（2–3 层追问）。校验与装配在 `report-v2.mjs`，渲染在 Markdown/HTML 两个渲染器，练习页在 `report-drill.mjs`。
+- `report-followups.mjs` 负责把追问数组重排成父子顺序（〔n〕仍用输入下标）；`report-pace.mjs` 估算讲稿时长（240 字/分钟），只用于展示与 `practice` 警告。
+- `compare` 是独立子命令：读两份回执的 `jd.items` 比较层级变化，产物带 `-compare` 后缀，不写回执、不重读源码。回执因此记录 `jd`/`coverage`/`highlights`/`project`。
+- `--stage` 现在有 `card`/`full`/`brief`/`improve`；`improve` 只出补强清单，`card`/`brief`/`improve` 都不产 drill 页。
 - `=2` 的匹配度由 `jd.items[].level`（verified/partial/unverified/not-implemented）经固定映射表回填 `status`，模型不得手填；手填与映射不一致会报错。未证实/明确未实现的要求并入待核实。
 - `--quality standard`（默认）把结构问题记为 warnings；`--quality strict` 直接阻止写入。新报告、示例和 golden 一律使用 strict。
 - 门禁包括：category + analysis 完整、每个匹配点至少 3 道追问、分类覆盖（`coverage` 声明或 `min(3, 匹配点数)` 个不同领域）、标题唯一。追问超过 5 道只提示。
-- v2 追加 `jd-evidence` 和 `deliverables`。每条岗位要求须有结论（`verified`/`partial` 须有源码证据且层级自洽，`unverified`/`not-implemented` 须有源码证据或 `note`），每条主打亮点须有至少 2 处不同位置的源码证据。这两项在 standard 下记警告，在 strict 下报错。缺少简历 bullet 或追问树在 standard 下警告、strict 下报错。
-- 回执 schema 为 `project-role-match.receipt/1`。v1 记录四道 gate（citations/structure/questions/coverage），v2 在其后追加两道，共六道。两代回执均记录错误/警告、统计摘要和两个产物的 SHA-256。
+- v2 追加 `jd-evidence`、`deliverables`、`resume` 和 `practice`。每条岗位要求须有结论（`verified`/`partial` 须有源码证据且层级自洽，`unverified`/`not-implemented` 须有源码证据或 `note`），每条主打亮点须有至少 2 处不同位置的源码证据。这几项在 standard 下记警告，在 strict 下报错。缺少简历 bullet 或追问树在 standard 下警告、strict 下报错。`practice` 在完整版检查主问题 `whenUnknown`（strict 报错）、知识地图五类覆盖（strict 报错）、追问层数/讲稿时长/是否填知识地图（仅警告）。
+- 回执 schema 为 `project-role-match.receipt/1`。v1 记录四道 gate（citations/structure/questions/coverage），v2 按阶段追加 jd-evidence/deliverables/resume/practice。两代回执均记录错误/警告、统计摘要和产物 SHA-256；v2 另存 `jd`/`coverage`/`highlights`/`project` 快照供 `compare` 使用。
 - `verify` 要求回执记录的产物路径及其实际文件都位于项目根目录的 `.project-role-match/` 下。`verify` 只证明回执记录的产物未被改动；它不重新校验源码引用，也不证明回执本身不可伪造。源码变化后需要重新分析或重新 `check`。
 - HTML 是单文件、零外部请求，内联 CSS/JS，支持深浅色和折叠问答；所有报告内容都做 HTML 转义。
 - `check --format markdown` 直接打印 `report.markdown`，供聊天交付复用同一份渲染；`write` 拒绝该参数。`--include-excerpts` 由 `verifyCitation` 保留的 `excerpt` 原文渲染（Markdown 用 `~~~` 围栏、HTML 用 `<details class="excerpt">`），v1 分支不读。
@@ -94,6 +102,8 @@ node project-role-match/bin/project-role-match.mjs verify \
 - `test/evidence.test.mjs`：v2 证据 ID 生成、证据索引合并与引用类型解析的纯函数单测
 - `test/report-v2.test.mjs`：直接测试 v2 输入校验、证据引用解析、交付物装配和来源标注
 - `test/report-quality.test.mjs`：直接测试 v1/v2 门禁、standard/strict 的分级与计数，以及非阻断警告
+- `test/drill.test.mjs`：练习页题目抽取、三层追问顺序、遮答案与本地进度、HTML 转义
+- `test/compare.test.mjs`：两次回执的层级变化、降级/移除识别、旧回执拒绝与双份渲染
 - `test/golden.test.mjs`：对 `booking`、`search`、`rag`、`booking-interviewpack` 四个示例跑 strict，逐字节比对 Markdown/HTML，并比对规范化后的回执
 - `test/frozen.test.mjs`：校验 v1 基线的 SHA-256、单字节篡改检测和刷新守卫
 - `test/frozen-v1.json`：记录 `booking`、`search`、`rag` 的 Markdown、HTML 和回执共九件文件的原始字节哈希

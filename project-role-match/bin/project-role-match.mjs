@@ -6,11 +6,16 @@ import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
 import { isAbsolute, join, relative, sep } from "node:path";
 import { parseArgs, promisify } from "node:util";
-import { renderReportHtml, renderReportHtmlBrief, renderReportHtmlV2 } from "./report-html.mjs";
+import { renderReportHtml, renderReportHtmlBrief, renderReportHtmlImprove, renderReportHtmlV2 } from "./report-html.mjs";
 import { evidenceId } from "./report-evidence.mjs";
 import { evaluateReportQuality } from "./report-quality.mjs";
 import { buildReceipt, verifyReceipt } from "./report-receipt.mjs";
-import { buildV2Data, validateV2Input } from "./report-v2.mjs";
+import { buildV2Data, remediationDetails, validateV2Gaps, validateV2Input } from "./report-v2.mjs";
+import { describeKeywordCoverage } from "./report-resume.mjs";
+import { estimateSpeech, formatDuration, paceLabel } from "./report-pace.mjs";
+import { buildDrill, renderDrillHtml } from "./report-drill.mjs";
+import { buildComparison, renderCompareHtml, renderCompareMarkdown } from "./report-compare.mjs";
+import { orderFollowups } from "./report-followups.mjs";
 import { fallbackToolVersion } from "./version.mjs";
 
 const reportDirectory = ".project-role-match";
@@ -38,9 +43,10 @@ async function detectGitRevision(root) {
 const usage = `Usage:
   node project-role-match.mjs --version | -v
   node project-role-match.mjs doctor
-  node project-role-match.mjs check --root <project-root> --input <report.json|-> [--quality standard|strict] [--format json|markdown] [--include-excerpts] [--json-errors]
-  node project-role-match.mjs write --root <project-root> --input <report.json|-> [--quality standard|strict] [--stage card|full|brief] [--include-excerpts] [--json-errors]
-  node project-role-match.mjs verify --root <project-root> --receipt <receipt.json|-> [--check-sources]`;
+  node project-role-match.mjs check --root <project-root> --input <report.json|-> [--quality standard|strict] [--stage card|full|brief|improve] [--format json|markdown] [--include-excerpts] [--json-errors]
+  node project-role-match.mjs write --root <project-root> --input <report.json|-> [--quality standard|strict] [--stage card|full|brief|improve] [--include-excerpts] [--json-errors]
+  node project-role-match.mjs verify --root <project-root> --receipt <receipt.json|-> [--check-sources]
+  node project-role-match.mjs compare --root <project-root> --before <receipt.json> --after <receipt.json> [--format json|markdown]`;
 
 function requiredText(value, name, { singleLine = false } = {}) {
   if (typeof value !== "string" || !value.trim() || (singleLine && /[\r\n]/.test(value))) {
@@ -247,8 +253,165 @@ function renderScriptBody(value, followups) {
   if (!isSegmentObject(value)) return markScriptBreaks(value, followups);
   return scriptSegmentKeys
     .filter((key) => value[key])
-    .map((key) => `**${scriptSegmentLabels[key]}**\n\n${markScriptBreaks(value[key], followups)}`)
+    .map((key) => {
+      const pace = formatDuration(estimateSpeech(value[key]).seconds);
+      return `**${scriptSegmentLabels[key]}**（约 ${pace}）\n\n${markScriptBreaks(value[key], followups)}`;
+    })
     .join("\n\n");
+}
+
+// 每档讲稿的预计时长与字数：学生据此判断「1 分钟」档是不是讲成了 3 分钟。
+function scriptPaceLabel(value) {
+  return paceLabel(scriptTextsOf(value).join(""));
+}
+
+const knowledgeCategoryOrder = ["index", "transaction", "lock", "cache", "mq", "concurrency", "api", "other"];
+
+function renderKnowledgeMapMarkdown(knowledgeMap, knowledgeCoverage) {
+  const coverage = knowledgeCoverage
+    .map(({ label, covered }) => `${label}${covered ? " ✓" : "（本项目无证据）"}`)
+    .join(" · ");
+  const groups = knowledgeCategoryOrder
+    .map((category) => ({
+      category,
+      items: knowledgeMap.filter((item) => item.category === category),
+    }))
+    .filter((group) => group.items.length);
+  const blocks = groups.map((group) => {
+    const items = group.items.map((item) => {
+      const refs = item.refs.length ? item.refs.map((ref) => ref.id).join("、") : "—";
+      const lines = [
+        `#### ${item.topic}`,
+        `**本项目证据**　${item.status}　**引用**　${refs}`,
+        `**项目里的落点**　${item.projectHook}`,
+        `**要点**\n\n${item.points.map((point) => `- ${point}`).join("\n")}`,
+      ];
+      if (item.note) lines.push(`**缺口**　${item.note}`);
+      if (item.questions.length) {
+        lines.push(`**可能被问**\n\n${item.questions.map((entry, index) => {
+          const parts = [`**${index + 1}. ${entry.question}**`, entry.answer];
+          if (entry.whenUnknown) parts.push(`不会时：${entry.whenUnknown}`);
+          return parts.join("\n\n");
+        }).join("\n\n")}`);
+      }
+      return lines.join("\n\n");
+    });
+    return [`### ${group.items[0].categoryLabel}`, ...items].join("\n\n");
+  });
+  const note = "> 标「已证实 / 部分证实」的按本项目源码讲；标「未证实」的是通用八股，只讲原理，不要往项目上靠。";
+  return [`**五类覆盖**　${coverage}`, note, ...blocks].join("\n\n");
+}
+
+function renderRoleFitMarkdown(roleFit) {
+  const lines = roleFit.roles.map((entry) => {
+    const refs = entry.refs.length ? entry.refs.map((ref) => ref.id).join("、") : "—";
+    const gaps = entry.gaps.length ? `\n  - 短板：${entry.gaps.join("；")}` : "";
+    return `- **${entry.role}**（${entry.fitLabel}）：${entry.why}${gaps}\n  - 依据：${refs}`;
+  });
+  return [
+    roleFit.note || "> 按本项目源码的证据强度判断，不是按岗位热度；「强」至少有一条实现层证据。",
+    lines.join("\n"),
+  ].join("\n\n");
+}
+
+function renderTargetsMarkdown(targets, currentCoverage, currentSource) {
+  const row = (label, source, coverage, verdict) => {
+    const must = coverage.must;
+    const plus = coverage.plus;
+    const evidenced = must.verified + must.partial;
+    const plusEvidenced = plus.verified + plus.partial;
+    const cells = [
+      label,
+      source === "user-provided" ? "真实 JD" : "通用画像",
+      must.total ? `${evidenced}/${must.total}` : "—",
+      plus.total ? `${plusEvidenced}/${plus.total}` : "—",
+      verdict,
+    ];
+    return `| ${cells.map((cell) => String(cell).replaceAll("|", "\\|")).join(" | ")} |`;
+  };
+  const rows = [
+    row("本次基准", currentSource, currentCoverage, "见决策卡"),
+    ...targets.map((target) => {
+      const missing = target.items.filter((item) => item.priority === "must" && (item.level === "unverified" || item.level === "not-implemented"));
+      const auto = missing.length ? `补 ${missing.length} 条必备` : "必备项有证据";
+      return row(target.label, target.source, target.coverage, target.verdict || auto);
+    }),
+  ];
+  const gaps = targets.map((target) => {
+    const missing = target.items.filter((item) => item.priority === "must" && (item.level === "unverified" || item.level === "not-implemented"));
+    if (!missing.length) return "";
+    return `- **${target.id} ${target.label}** 还缺：${missing.map((item) => `${item.id} ${item.text}`).join("；")}`;
+  }).filter(Boolean);
+  return [
+    "| 目标 | 来源 | 必备项有证据 | 加分项有证据 | 结论 |",
+    "| --- | --- | --- | --- | --- |",
+    ...rows,
+    "",
+    "> 多个目标都按同一份源码证据逐条判级，对比的是覆盖度而不是印象。",
+    ...(gaps.length ? ["", "**必备缺口**", ...gaps] : []),
+  ].join("\n");
+}
+
+function renderPortfolioMarkdown(portfolio, project, roleFit) {
+  const current = project
+    ? `- **${project.name}**（本次核对）${project.role ? `｜${project.role}` : ""}${project.period ? `｜${project.period}` : ""}\n  - 一句话：见决策卡「一句话介绍」\n  - 技术栈：${project.stack.join("、") || "—"}`
+    : "";
+  const others = portfolio.projects.map((entry) => {
+    const meta = [entry.role, entry.period].filter(Boolean).join("｜");
+    const bestFor = entry.bestFor.length
+      ? entry.bestFor.join("、")
+      : (roleFit?.roles.filter((role) => role.fit !== "weak").map((role) => role.role).join("、") || "—");
+    return `- **${entry.name}**${meta ? `｜${meta}` : ""}\n  - 一句话：${entry.headline}\n  - 技术栈：${entry.stack.join("、") || "—"}\n  - 适合：${bestFor}${entry.note ? `\n  - 备注：${entry.note}` : ""}`;
+  });
+  const blocks = [
+    "> 只有本次报告核对了当前项目源码；其他项目是汇总信息，投递前请各自再跑一遍。",
+    ...(portfolio.note ? [portfolio.note] : []),
+    [current, ...others].filter(Boolean).join("\n"),
+  ];
+  return blocks.join("\n\n");
+}
+
+
+function markdownText(value) {
+  return value.replace(/[&<>]/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[char])
+    .replace(/[\\\x60*_[\]~|!]/g, "\\$&").replace(/\s+/gu, " ");
+}
+
+function markdownCode(value) {
+  const fence = String.fromCharCode(96).repeat(1 + Math.max(0, ...(value.match(/\x60+/g) ?? []).map((run) => run.length)));
+  return fence.length > 1 ? `${fence} ${value} ${fence}` : `${fence}${value}${fence}`;
+}
+
+function renderImprovementChecklist(groups) {
+  if (!groups.length) return "当前检查范围内没有待补强的缺口。";
+  return groups.map(({ title, items }) => {
+    const tasks = items.map(({ id, text, status, note, remediation }) => {
+      const heading = id ? `${id} ${text}（${status}）` : text;
+      return [
+        `- [ ] **${markdownText(heading)}**`,
+        ...(note ? [`  - 现有缺口：${markdownText(note)}`] : []),
+        ...remediationDetails(remediation).map(({ label, values, code }) => {
+          const display = values.map(code ? markdownCode : markdownText);
+          return display.length === 1
+            ? `  - **${label}**　${display[0]}`
+            : [`  - **${label}**`, ...display.map((line) => `    - ${line}`)].join("\n");
+        }),
+      ].join("\n");
+    });
+    return `### ${title}\n\n${tasks.join("\n\n")}`;
+  }).join("\n\n");
+}
+
+function renderMarkdownImprove(report, v2) {
+  return [
+    `# ${markdownText(report.role)} · 项目补强计划`,
+    ...(v2.project ? [`**项目**　${markdownText(v2.project.name)}`] : []),
+    `**岗位基准**　${markdownText(v2.jdLabel)}`,
+    ...(v2.jdSource === "role-baseline" ? ["> 此计划基于 AI 生成的通用岗位画像。拿到真实 JD 后可重新核对。"] : []),
+    `**检查范围**　${markdownText(report.scope)}`,
+    "## 补强清单",
+    renderImprovementChecklist(v2.improvementGroups),
+  ].join("\n\n") + "\n";
 }
 
 function renderMarkdownV2(report, v2, options = {}) {
@@ -343,42 +506,51 @@ function renderMarkdownV2(report, v2, options = {}) {
         const key = `${minutes}min`;
         const refs = data.scriptRefs[key].map(({ id }) => id).join("、");
         const body = renderScriptBody(data.scripts[key], data.followups ?? []);
-        return `**${minutes} 分钟**\n\n${body}\n\n依据：${refs}`;
+        return `**${minutes} 分钟**（${scriptPaceLabel(data.scripts[key])}）\n\n${body}\n\n依据：${refs}`;
       });
       const hint = hasBreaks ? "讲稿中的〔追问N〕是可能被打断的位置，答案见下方追问树第 N 条。\n\n" : "";
       parts.push(`#### 分时长讲稿\n\n${hint}${scripts.join("\n\n")}`);
     }
     if (data?.followups?.length) {
-      parts.push(`#### 追问树\n\n${data.followups.map((followup, followupIndex) => {
-        const parent = data.questions?.[followup.parentIndex]?.question ?? "主问题";
+      parts.push(`#### 追问树\n\n${orderFollowups(data.followups).map((followup) => {
+        const depth = followup.depth ?? 1;
+        const indent = "  ".repeat(depth - 1);
+        // 第二层以后承接的是上一条追问，不是主问题；层级要显式标出来，否则树被压平。
+        const parent = depth > 1
+          ? followup.parentQuestion
+          : (data.questions?.[followup.parentIndex]?.question ?? "主问题");
+        const layerTag = depth > 1 ? `L${depth} ` : "";
         const breakNote = followup.trigger ? `（打断点：${followup.trigger}）` : "";
-        return `- 〔${followupIndex + 1}〕追问（承接：${parent}）${breakNote}：${followup.question}\n  - 答：${followup.answer}${followup.whenUnknown ? `\n  - 不会时：${followup.whenUnknown}` : ""}`;
+        return `${indent}- 〔${followup.index + 1}〕${layerTag}追问（承接：${parent}）${breakNote}：${followup.question}\n${indent}  - 答：${followup.answer}${followup.whenUnknown ? `\n${indent}  - 不会时：${followup.whenUnknown}` : ""}`;
       }).join("\n")}`);
     }
     parts.push(`#### 证据\n\n${formatCitationLines(citationsByTitle.get(title) ?? []) || "—"}`);
     return parts.join("\n\n");
   });
 
+  // 项目优先的岗位适配、多 JD 对比、多项目 portfolio 都属于决策卡的一部分：方向没定之前先看这三块。
+  const roleFitSection = v2.roleFit ? ["## 这个项目适合投什么岗", renderRoleFitMarkdown(v2.roleFit)] : [];
+  const targetsSection = v2.targets?.length
+    ? ["## 多 JD 对比", renderTargetsMarkdown(v2.targets, v2.jdCoverage, v2.jdSource)]
+    : [];
+  const portfolioSection = v2.portfolio
+    ? ["## 多项目 portfolio", renderPortfolioMarkdown(v2.portfolio, v2.project, v2.roleFit)]
+    : [];
+  // 八股/知识地图是练面试的内容，不是决策依据：只在完整版出现。
+  const knowledgeSection = v2.knowledgeMap?.length && v2.stage !== "card"
+    ? [
+        "## 八股/知识地图",
+        renderKnowledgeMapMarkdown(v2.knowledgeMap, v2.knowledgeCoverage),
+        "> 同名报告的 `-drill.html` 是交互式练习页：遮答案、自评会/模糊/不会，进度存在浏览器本地。",
+      ]
+    : [];
+
   // 简历项目经历：干净 bullet 单独成段可直接复制，来源/口径/原话下沉到「核查版」。
-  const resumeBullets = v2.stage === "card"
-    ? []
-    : v2.decision.highlights.flatMap((title) => v2.deliverablesByTitle.get(title)?.resumeBullets ?? []);
   const resumeSection = (() => {
-    if (!resumeBullets.length) return [];
-    const project = v2.project;
-    const meta = [];
-    if (project) {
-      meta.push(`**项目**　${project.name}${project.kind ? `（${project.kind}）` : ""}`);
-      const roleLine = [
-        project.role ? `**角色**　${project.role}` : "",
-        project.period ? `**时间**　${project.period}` : "",
-      ].filter(Boolean).join("　");
-      if (roleLine) meta.push(roleLine);
-      if (project.stack.length) meta.push(`**技术栈**　${project.stack.join("、")}`);
-      if (project.repo) meta.push(`**仓库**　${project.repo}`);
-    } else {
-      meta.push("> 未提供项目信息（`project`）：项目名、角色/时间与技术栈为空，补上后这一段可直接粘进简历。");
-    }
+    const resume = v2.resume;
+    if (!resume) return [];
+    const { bullets: resumeBullets, writing, keywords, plain } = resume;
+    if (!resumeBullets.length && !keywords.length) return [];
     const audit = resumeBullets.map((bullet) => {
       const layer = bullet.layer === "user-confirmed" ? "用户确认" : "源码可证";
       const result = bullet.result ? `\n  量化结果：${bullet.result}` : "";
@@ -386,14 +558,22 @@ function renderMarkdownV2(report, v2, options = {}) {
       const refs = bullet.evidenceRefs?.length ? `\n  依据：${bullet.evidenceRefs.join("、")}` : "";
       return `- ${bullet.text}${result}${provenance}${refs}\n  （${layer}；${bullet.kind === "result" ? "成果型" : "行为型"}）`;
     });
+    const fence = "~".repeat(Math.max(3, 1 + Math.max(0, ...(plain.match(/~+/g) ?? []).map((run) => run.length))));
     return [
       "### 简历项目经历（可直接复制）",
-      ...meta,
-      resumeBullets.map((bullet) => `- ${bullet.text}`).join("\n"),
-      "#### 核查版（来源与口径，不要粘进简历）",
-      audit.join("\n"),
+      ...(resumeBullets.length && !resume.meta.length ? ["> 未提供项目信息，可在 `project` 中补充。"] : []),
+      ...(resumeBullets.length
+        ? [`${fence}text\n${plain}\n${fence}`, "#### 核查版（来源与口径，不要粘进简历）", audit.join("\n")]
+        : ["当前没有可复制的简历条目。"]),
+      ...(resumeBullets.length ? ["#### 写作检查", writing.map(({ number, issues }) =>
+        `- 第 ${number} 条：${issues.join("；")}`).join("\n") || "所有条目均通过长度和开头检查。"] : []),
+      ...(keywords.length ? ["#### 必备关键词覆盖", keywords.map((item) =>
+        `- **${markdownText(item.id)}**　${markdownText(describeKeywordCoverage(item))}`).join("\n")] : []),
     ];
   })();
+  const improvement = v2.stage === "full" && v2.improvementGroups.length
+    ? renderImprovementChecklist(v2.improvementGroups)
+    : "";
 
   const unverified = v2.jdItems.filter((item) => item.status === "未证实" || item.status === "明确未实现");
   const describeMissing = (item) =>
@@ -429,10 +609,15 @@ function renderMarkdownV2(report, v2, options = {}) {
   const tocEntries = [
     ["30 秒决策卡", "#30-秒决策卡"],
     ["岗位基准", "#岗位基准与检查范围"],
+    ...(roleFitSection.length ? [["适合投什么岗", "#这个项目适合投什么岗"]] : []),
+    ...(targetsSection.length ? [["多 JD 对比", "#多-jd-对比"]] : []),
+    ...(portfolioSection.length ? [["portfolio", "#多项目-portfolio"]] : []),
     ["逐条对照", "#岗位要求逐条对照"],
     ...(v2.stage === "card" ? [] : [["证据下钻", "#岗位要求下钻"]]),
-    ...(deliverables.length && v2.stage !== "card" ? [["求职交付物", "#求职交付物"]] : []),
+    ...(deliverables.length || resumeSection.length ? [["求职交付物", "#求职交付物"]] : []),
+    ...(knowledgeSection.length ? [["八股/知识地图", "#八股知识地图"]] : []),
     ...(gapSections.length ? [["待核实", "#待核实事项"]] : []),
+    ...(improvement ? [["补强清单", "#补强清单"]] : []),
   ];
   const toc = `**目录**　${tocEntries.map(([label, href]) => `[${label}](${href})`).join(" · ")}`;
 
@@ -456,6 +641,9 @@ function renderMarkdownV2(report, v2, options = {}) {
     ...(baselineNotice ? [baselineNotice] : []),
     `**判断依据**　${report.basis}`,
     `**检查范围**　${report.scope}`,
+    ...roleFitSection,
+    ...targetsSection,
+    ...portfolioSection,
     "## 岗位要求逐条对照",
     [
       "| 编号 | 要求 | 优先级 | 匹配度 | 证据引用 |",
@@ -465,10 +653,12 @@ function renderMarkdownV2(report, v2, options = {}) {
     ...(v2.stage === "card"
       ? ["> 决策卡阶段只给结论与对照。证据下钻、面试讲法与主问题在完整版（`--stage full`）里。"]
       : ["## 岗位要求下钻", ...jdDetails, ...orphanSections]),
-    ...(deliverables.length && v2.stage !== "card"
+    ...(deliverables.length || resumeSection.length
       ? ["## 求职交付物", ...resumeSection, ...deliverables]
       : []),
+    ...knowledgeSection,
     ...(gapSections.length ? [`## 待核实事项\n\n${gapSections.join("\n\n")}`] : []),
+    ...(improvement ? ["## 补强清单", improvement] : []),
   ].join("\n\n") + "\n";
 }
 
@@ -555,14 +745,17 @@ function renderMarkdownBrief(report, v2) {
 }
 
 async function buildReport(input, root, profile, schemaVersion = "1", stage = "full", options = {}) {
+  const improve = stage === "improve";
   const role = requiredText(input?.role, "role", { singleLine: true });
   const basis = requiredText(input.basis, "basis");
   const scope = requiredText(input.scope, "scope");
   const revision = input.revision === undefined ? "" : requiredText(input.revision, "revision");
   const rawMatches = requireArray(input.matches, "matches", 0);
-  const gaps = requireArray(input.gaps, "gaps", rawMatches.length ? 0 : 1).map(
-    (gap, index) => requiredText(gap, `gaps[${index}]`),
-  );
+  const rawGaps = requireArray(input.gaps, "gaps", rawMatches.length || improve ? 0 : 1);
+  const v2Gaps = schemaVersion === "2" ? validateV2Gaps(rawGaps, stage) : null;
+  const gaps = v2Gaps
+    ? v2Gaps.map(({ text }) => text)
+    : rawGaps.map((gap, index) => requiredText(gap, `gaps[${index}]`));
   const coverage = input.coverage === undefined
     ? undefined
     : requireArray(input.coverage, "coverage", 1).map(
@@ -579,18 +772,18 @@ async function buildReport(input, root, profile, schemaVersion = "1", stage = "f
   for (const [index, match] of rawMatches.entries()) {
     const field = `matches[${index}]`;
     const title = requiredText(match?.title, `${field}.title`, { singleLine: true });
-    const requirement = requiredText(match.requirement, `${field}.requirement`);
-    const finding = requiredText(match.finding, `${field}.finding`);
-    const interview = requiredText(match.interview, `${field}.interview`);
+    const requirement = improve ? "" : requiredText(match.requirement, `${field}.requirement`);
+    const finding = improve ? "" : requiredText(match.finding, `${field}.finding`);
+    const interview = improve ? "" : requiredText(match.interview, `${field}.interview`);
     const category = match.category === undefined
       ? "项目实现"
       : requiredText(match.category, `${field}.category`, { singleLine: true });
-    const analysis = match.analysis === undefined ? null : {
+    const analysis = improve || match.analysis === undefined ? null : {
       flow: requiredText(match.analysis?.flow, `${field}.analysis.flow`),
       tradeoffs: requiredText(match.analysis?.tradeoffs, `${field}.analysis.tradeoffs`),
       limits: requiredText(match.analysis?.limits, `${field}.analysis.limits`),
     };
-    const questions = requireArray(match.questions ?? [], `${field}.questions`, 0).map(
+    const questions = requireArray(improve ? [] : match.questions ?? [], `${field}.questions`, 0).map(
       (entry, questionIndex) => {
         const questionField = `${field}.questions[${questionIndex}]`;
         return {
@@ -634,7 +827,7 @@ async function buildReport(input, root, profile, schemaVersion = "1", stage = "f
     matches,
     gaps,
   };
-  const validated = schemaVersion === "2" ? validateV2Input(input, report, { stage }) : null;
+  const validated = schemaVersion === "2" ? validateV2Input(input, report, { stage, gaps: v2Gaps }) : null;
   const v2 = validated ? buildV2Data(report, validated) : null;
   const quality = evaluateReportQuality({ input, report, coverage, profile, schemaVersion, v2, stage });
   if (!quality.ok) {
@@ -649,16 +842,26 @@ async function buildReport(input, root, profile, schemaVersion = "1", stage = "f
     total: citations,
     issues: [],
   });
+  // drill 与报告同名，链接要能在渲染时写死；文件名统一由 reportBaseName 生成，
+  // 保存时再加 -2 这类同名序号（HTML 里的脚本会按当前地址再校正一次）。
+  const artifactBase = reportBaseName(role, stage);
+  const renderOptions = { ...options, drillHref: `${artifactBase}.drill.html` };
+  // 练面试页只在完整版产出：card/brief/improve 都不带讲稿与知识地图。
+  const drill = v2 && v2.stage === "full" ? buildDrill(report, v2) : null;
+  const hasDrill = Boolean(drill?.items.length);
   return {
     role,
     reportData: report,
     coverage,
-    markdown: v2
-      ? (v2.stage === "brief" ? renderMarkdownBrief(report, v2) : renderMarkdownV2(report, v2, options))
+    artifactBase,
+    markdown: improve ? renderMarkdownImprove(report, v2) : v2
+      ? (v2.stage === "brief" ? renderMarkdownBrief(report, v2) : renderMarkdownV2(report, v2, renderOptions))
       : renderMarkdown(report),
-    html: v2
-      ? (v2.stage === "brief" ? renderReportHtmlBrief(report, v2) : renderReportHtmlV2(report, v2, options))
+    html: improve ? renderReportHtmlImprove(report, v2) : v2
+      ? (v2.stage === "brief" ? renderReportHtmlBrief(report, v2) : renderReportHtmlV2(report, v2, renderOptions))
       : renderReportHtml(report),
+    drillHtml: hasDrill ? renderDrillHtml(report, v2, drill) : "",
+    drillItems: hasDrill ? drill.items.length : 0,
     schemaVersion,
     stage,
     v2,
@@ -682,23 +885,31 @@ async function resolveToolVersion() {
   return fallbackToolVersion;
 }
 
+// 报告与 drill 共用同一个文件名前缀；渲染时要用它拼 drill 链接，保存时用它落盘。
+function reportBaseName(role, stage) {
+  const date = new Intl.DateTimeFormat("sv-SE").format(new Date());
+  const slug = [...role.normalize("NFKC").replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "")]
+    .slice(0, 48).join("") || "report";
+  const stageSuffix = stage === "full" ? "" : `-${stage}`;
+  return `${date}-${slug}${stageSuffix}`;
+}
+
 async function saveReport(root, report, toolVersion) {
   const directory = join(root, reportDirectory);
   await mkdir(directory, { recursive: true });
   if (!(await lstat(directory)).isDirectory()) {
     throw new Error(`${reportDirectory} must be a regular directory in the project root.`);
   }
-  const date = new Intl.DateTimeFormat("sv-SE").format(new Date());
-  const slug = [...report.role.normalize("NFKC").replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "")]
-    .slice(0, 48).join("") || "report";
-  const stageSuffix = report.stage === "full" ? "" : `-${report.stage}`;
-  const base = `${date}-${slug}${stageSuffix}`;
+  const base = report.artifactBase ?? reportBaseName(report.role, report.stage);
+  // drill 页只在完整版产出；v1、card、brief、improve 都不带。
+  const hasDrill = Boolean(report.drillHtml);
 
   for (let index = 1; ; index += 1) {
     const suffix = index === 1 ? "" : `-${index}`;
     const paths = {
       markdownPath: join(directory, `${base}${suffix}.md`),
       htmlPath: join(directory, `${base}${suffix}.html`),
+      ...(hasDrill ? { drillPath: join(directory, `${base}${suffix}.drill.html`) } : {}),
       receiptPath: join(directory, `${base}${suffix}.receipt.json`),
     };
     const reserved = [];
@@ -717,14 +928,58 @@ async function saveReport(root, report, toolVersion) {
       const receiptContent = `${JSON.stringify(receipt, null, 2)}\n`;
       await reserved[0].file.writeFile(report.markdown, "utf8");
       await reserved[1].file.writeFile(report.html, "utf8");
-      await reserved[2].file.writeFile(receiptContent, "utf8");
+      let next = 2;
+      if (hasDrill) {
+        await reserved[next].file.writeFile(report.drillHtml, "utf8");
+        next += 1;
+      }
+      await reserved[next].file.writeFile(receiptContent, "utf8");
       await Promise.allSettled(reserved.map(({ file }) => file.close()));
       return {
         path: paths.markdownPath,
         htmlPath: paths.htmlPath,
+        ...(paths.drillPath ? { drillPath: paths.drillPath } : {}),
         receiptPath: paths.receiptPath,
         receipt,
       };
+    } catch (error) {
+      await Promise.allSettled(reserved.map(({ file }) => file.close()));
+      await Promise.allSettled(reserved.map(({ path }) => unlink(path)));
+      throw error;
+    }
+  }
+}
+
+// 对比报告只落 Markdown 与 HTML 两份：它是派生视图，不是可回执校验的原始报告。
+async function saveComparison(root, comparison, markdown, html) {
+  const directory = join(root, reportDirectory);
+  await mkdir(directory, { recursive: true });
+  if (!(await lstat(directory)).isDirectory()) {
+    throw new Error(`${reportDirectory} must be a regular directory in the project root.`);
+  }
+  const base = reportBaseName(comparison.after.role || comparison.before.role, "compare");
+  for (let index = 1; ; index += 1) {
+    const suffix = index === 1 ? "" : `-${index}`;
+    const paths = {
+      markdownPath: join(directory, `${base}${suffix}.md`),
+      htmlPath: join(directory, `${base}${suffix}.html`),
+    };
+    const reserved = [];
+    try {
+      for (const path of Object.values(paths)) {
+        reserved.push({ path, file: await open(path, "wx") });
+      }
+    } catch (error) {
+      await Promise.allSettled(reserved.map(({ file }) => file.close()));
+      await Promise.allSettled(reserved.map(({ path }) => unlink(path)));
+      if (error.code === "EEXIST") continue;
+      throw error;
+    }
+    try {
+      await reserved[0].file.writeFile(markdown, "utf8");
+      await reserved[1].file.writeFile(html, "utf8");
+      await Promise.allSettled(reserved.map(({ file }) => file.close()));
+      return { path: paths.markdownPath, htmlPath: paths.htmlPath };
     } catch (error) {
       await Promise.allSettled(reserved.map(({ file }) => file.close()));
       await Promise.allSettled(reserved.map(({ path }) => unlink(path)));
@@ -801,6 +1056,56 @@ async function main([command, ...args]) {
     }));
     return;
   }
+  if (command === "compare") {
+    const { values } = parseArgs({
+      args,
+      options: {
+        root: { type: "string" },
+        before: { type: "string" },
+        after: { type: "string" },
+        format: { type: "string" },
+      },
+    });
+    if (!values.root || !values.before || !values.after) throw new Error(usage);
+    const format = values.format ?? "json";
+    if (format !== "json" && format !== "markdown") {
+      throw new Error('--format must be "json" or "markdown".');
+    }
+    const root = await realpath(values.root);
+    if (!(await stat(root)).isDirectory()) throw new Error("--root must point to a project directory.");
+    const readReceipt = async (path, label) => {
+      const text = await readFile(path, "utf8").catch((error) => {
+        if (error.code === "ENOENT") throw new Error(`${label} receipt does not exist: ${path}`);
+        throw error;
+      });
+      try {
+        return JSON.parse(normalizeLines(text));
+      } catch (error) {
+        throw new Error(`${label} receipt is not valid JSON: ${error.message}`);
+      }
+    };
+    const before = await readReceipt(values.before, "before");
+    const after = await readReceipt(values.after, "after");
+    const comparison = buildComparison(before, after);
+    const markdown = renderCompareMarkdown(comparison);
+    if (format === "markdown") {
+      process.stdout.write(markdown);
+      return;
+    }
+    const saved = await saveComparison(root, comparison, markdown, renderCompareHtml(comparison));
+    console.log(JSON.stringify({
+      ok: true,
+      path: saved.path,
+      htmlPath: saved.htmlPath,
+      headline: comparison.headline,
+      mustChanges: comparison.mustChanges.filter(({ kind }) => kind !== "same").length,
+      added: comparison.changes.filter(({ kind }) => kind === "added").length,
+      upgraded: comparison.mustImproved.length,
+      regressed: comparison.mustRegressed.length,
+      remaining: comparison.remaining.length,
+    }));
+    return;
+  }
   if (command !== "check" && command !== "write") throw new Error(usage);
   const { values } = parseArgs({
     args,
@@ -837,8 +1142,8 @@ async function main([command, ...args]) {
     throw new Error(`Unsupported schemaVersion: ${JSON.stringify(rawVersion)}. Expected "1" or "2".`);
   }
   const stage = values.stage ?? "full";
-  if (!["card", "full", "brief"].includes(stage)) {
-    throw new Error('--stage must be "card", "full" or "brief".');
+  if (!["card", "full", "brief", "improve"].includes(stage)) {
+    throw new Error('--stage must be "card", "full", "brief" or "improve".');
   }
   if (stage !== "full" && schemaVersion !== "2") {
     throw new Error(`--stage ${stage} requires "schemaVersion": "2" in the input.`);
@@ -858,6 +1163,7 @@ async function main([command, ...args]) {
     ok: true,
     path: saved.path,
     htmlPath: saved.htmlPath,
+    ...(saved.drillPath ? { drillPath: saved.drillPath, drillItems: report.drillItems } : {}),
     receiptPath: saved.receiptPath,
     matches: report.matches,
     citations: report.citations,

@@ -36,6 +36,26 @@ export function buildReceipt({ root, report, toolVersion, paths }) {
         })),
       )
     : null;
+  // 回执不只记质量门禁：把岗位要求的分级与亮点一并存下来，compare 才能比较两次报告的结论，
+  // 而不必重新读源码（那样等于重跑一遍分析）。
+  const comparisonSnapshot = report.schemaVersion === "2" && report.v2
+    ? {
+        jd: {
+          source: report.v2.jdSource,
+          label: report.v2.jdLabel,
+          items: report.v2.jdItems.map(({ id, text, priority, level }) => ({ id, text, priority, level })),
+        },
+        coverage: report.v2.jdCoverage,
+        highlights: report.v2.decision?.highlights ?? [],
+        project: report.v2.project
+          ? {
+              name: report.v2.project.name,
+              role: report.v2.project.role,
+              period: report.v2.project.period,
+            }
+          : null,
+      }
+    : null;
   return {
     schema: receiptSchema,
     tool: { name: "project-role-match", version: toolVersion },
@@ -53,6 +73,7 @@ export function buildReceipt({ root, report, toolVersion, paths }) {
       categories: report.reportData.summary.map(({ category }) => category),
       gaps: report.reportData.gaps.length,
     },
+    ...(comparisonSnapshot ?? {}),
     ...(sourceSnapshots ? { sources: sourceSnapshots } : {}),
     ...(report.stage && report.stage !== "full" ? { stage: report.stage } : {}),
     quality: {
@@ -65,6 +86,9 @@ export function buildReceipt({ root, report, toolVersion, paths }) {
     artifacts: {
       markdown: artifactRecord(root, paths.markdownPath, report.markdown),
       html: artifactRecord(root, paths.htmlPath, report.html),
+      ...(paths.drillPath && report.drillHtml
+        ? { drill: artifactRecord(root, paths.drillPath, report.drillHtml) }
+        : {}),
     },
   };
 }
@@ -207,7 +231,9 @@ export async function verifyReceipt({ root, receipt, checkSources = false }) {
   if (receipt.quality?.ok !== true) issues.push("Receipt quality gate is not passing.");
 
   const artifacts = {};
-  for (const kind of ["markdown", "html"]) {
+  // drill 页是 v2 完整版新增的第三个产物；老回执没有它，跳过而不是判失败。
+  const kinds = ["markdown", "html", ...(receipt.artifacts?.drill ? ["drill"] : [])];
+  for (const kind of kinds) {
     artifacts[kind] = await verifyArtifact(root, kind, receipt.artifacts?.[kind], issues);
   }
 
