@@ -76,6 +76,34 @@ node project-role-match/bin/project-role-match.mjs compare \
   --after  .project-role-match/2026-12-03-Java-后端工程师.receipt.json
 ```
 
+## 复盘与交接
+
+每次 `write` 除了报告、HTML、回执（完整版还有 drill 页），还会存一份同名的 `.input.json`——就是这次分析用的原始输入，含当时的 git 提交号与未提交改动数。半年后想复现判断、换人接手、或者核对「当时为什么说这条是未证实」，看它比看报告直接。输入里可能有口述原话，对外分享前先检查。
+
+```sh
+# 这个项目分析过哪些岗位，哪版覆盖最好
+node project-role-match/bin/project-role-match.mjs list --root .
+
+# 源码改过了？旧报告直接失效，别再拿去投
+node project-role-match/bin/project-role-match.mjs verify \
+  --root . --receipt .project-role-match/<报告名>.receipt.json \
+  --check-sources --fail-on-stale
+```
+
+`verify --check-sources` 默认只报告引用失效；加 `--fail-on-stale`（隐含 `--check-sources`）后，只要有引用对不上就 `ok: false`、退出码 1，可以放进 CI 或投递前的最后一步。`list` 只读回执不读源码，所以快，但也只回答「当时结论是什么」，不回答「现在还对不对」。
+
+## 没有终端也能用
+
+- **纯聊天**：`check --format markdown` 直接吐出报告正文，和 `.md` 同一份字节。
+- **连 CLI 都没有**：[`references/chat-only.md`](project-role-match/references/chat-only.md) 里有一段可直接粘进 ChatGPT 的提示词模板（含占位符、引用要求和四段结构），以及一份不依赖 CLI 的自检清单。
+- **不想让模型现编岗位要求**：[`role-baselines.json`](project-role-match/references/role-baselines.json) 收好了 Java 后端、前端、AI 应用、数据分析、测试开发五套通用画像，每套 8–12 项、must/plus 分开。用 `baseline --role java-backend` 取，别名（「前端」「测试」）也认。
+
+```sh
+node project-role-match/bin/project-role-match.mjs baseline --role java-backend --format markdown
+```
+
+通用画像始终是 AI 生成的基准、不是真实 JD；拿到条目后仍要按项目源码逐条补 `level` 和 `evidenceRefs`。
+
 ## 示例
 
 | 目录 | 目标岗位 | 演示内容 |
@@ -132,7 +160,7 @@ v2 按阶段启用 `jd-evidence`、`deliverables`、`resume` 和 `practice`。
 - 有主打亮点的完整版记录 `resume` 门禁。已证实或部分证实的必备项缺少已声明的关键词时，standard 给警告，strict 报错。写作问题、未配置关键词和待补证据的缺词项均给提示。
 - `practice` 管练面试：主打亮点的主问题缺 `whenUnknown`、`knowledgeMap` 缺索引/事务隔离/锁/缓存/MQ 任一类且没在 `gaps` 说明，strict 报错；追问树只有一层、讲稿预计时长超出目标 20%、完全没填 `knowledgeMap` 只给警告。`checked`/`total` 统计有兜底说法的主问题数，另附 `whenUnknown`、`followupDepth`、`knowledge` 明细。
 
-每次 `write` 都会落盘 `<报告名>.receipt.json`，记录门禁状态、`errors`、`warnings`、统计摘要、逐条岗位结论（`compare` 的数据源），以及 Markdown/HTML（完整版还有 drill 页）的路径、SHA-256 和字节数。下方是 v1 的回执示例。
+每次 `write` 都会落盘 `<报告名>.receipt.json`，记录门禁状态、`errors`、`warnings`、统计摘要、逐条岗位结论（`compare` 的数据源）、分析时的 `git` 基线，以及 Markdown/HTML（完整版还有 drill 页和 `.input.json`）的路径、SHA-256 和字节数。下方是 v1 的回执示例。
 
 ```json
 {
@@ -174,7 +202,7 @@ node project-role-match/bin/project-role-match.mjs verify --root "<项目根目�
 
 ## 测试
 
-`npm test` 运行九组测试：
+`npm test` 运行十组测试：
 
 - `test/cli.test.mjs`：CLI 行为、安装后副本、引用校验、质量门禁、回执与 `verify`
 - `test/evidence.test.mjs`：v2 证据 ID 生成、证据索引合并与引用类型解析的纯函数单测
@@ -182,6 +210,7 @@ node project-role-match/bin/project-role-match.mjs verify --root "<项目根目�
 - `test/report-quality.test.mjs`：直接测试 v1/v2 门禁、standard/strict 的分级与计数，以及非阻断警告
 - `test/drill.test.mjs`：练习页的题目抽取、两层/三层追问顺序、遮答案与本地进度、HTML 转义
 - `test/compare.test.mjs`：两次回执的层级变化、降级/移除识别、旧回执拒绝与双份渲染
+- `test/baselines.test.mjs`：五套通用画像的条目数、must/plus 分布、id 与别名唯一性
 - `test/golden.test.mjs`：对 `booking`、`search`、`rag`、`booking-interviewpack` 四个示例重新生成报告，逐字节比对 Markdown/HTML，并比对规范化后的回执
 - `test/frozen.test.mjs`：用 `test/frozen-v1.json` 校验九件 v1 基线的 SHA-256，并测试刷新守卫
 - `test/metadata.test.mjs`：Skill 的 fallback 版本与 `package.json` 一致，`package.json` 的许可证与 `LICENSE` 一致
@@ -232,8 +261,8 @@ project-role-match/
 ├── project-role-match/          # 可独立安装的 Skill 目录
 │   ├── LICENSE                  # MIT，随 Skill 一起分发
 │   ├── SKILL.md
-│   ├── bin/                     # 引用与回执校验、质量门禁、Markdown/HTML 渲染
-│   └── references/
+│   ├── bin/                     # 引用与回执校验、质量门禁、渲染、练习页、对比
+│   └── references/              # 输入契约、证据契约、纯聊天材料、通用岗位画像
 ├── examples/                   # 后端/前端/AI 示例与报告输入（含 =2 作战包示例）
 ├── scripts/                    # golden 基线更新与发版准备脚本
 └── test/                       # CLI、门禁、回执、元数据与 golden 输出测试

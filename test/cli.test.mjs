@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cp, mkdtemp, readFile, readdir, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { cp, mkdtemp, readFile, readdir, realpath, rm, stat, symlink, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -1406,5 +1406,139 @@ test("compare rejects receipts without per-item conclusions", async (t) => {
   await assert.rejects(
     run(process.execPath, [cli, "compare", "--root", root, "--before", legacy, "--after", legacy]),
     /carries no jd\.items/,
+  );
+});
+
+test("write saves the original input JSON and verify checks it", async (t) => {
+  const folder = await workspace(t);
+  const root = join(folder, "project");
+  await copyV2Project(root);
+  // 把目标项目变成 git 仓库，确认回执会记下分析时的 HEAD。
+  const git = (...args) => run("git", ["-C", root, ...args]);
+  await git("init", "-q");
+  await git("add", ".");
+  await git("-c", "user.email=test@example.com", "-c", "user.name=test", "commit", "-q", "-m", "fixture");
+
+  const written = JSON.parse((await invoke("write", root, v2Input, cli, ["--quality", "strict"])).stdout);
+  assert.match(written.inputPath, /\.input\.json$/);
+
+  const saved = JSON.parse(await readFile(written.inputPath, "utf8"));
+  assert.equal(saved.schemaVersion, "2");
+  assert.deepEqual(saved.jd.items[0].id, "JD-01");
+
+  const receipt = JSON.parse(await readFile(written.receiptPath, "utf8"));
+  assert.match(receipt.artifacts.input.path, /\.input\.json$/);
+  assert.match(receipt.git.head, /^[0-9a-f]{7,}$/);
+  assert.equal(receipt.git.dirty, 0);
+
+  const verified = JSON.parse((await verifyCommand(root, written.receiptPath)).stdout);
+  assert.equal(verified.artifacts.input.status, "match");
+
+  // 输入被删掉后回执就对不上了：复盘时少了原始输入，无法复核当时的判断。
+  await unlink(written.inputPath);
+  await assert.rejects(verifyCommand(root, written.receiptPath), /input artifact does not exist/);
+});
+
+test("v1 reports stay at three artifacts and never save an input file", async (t) => {
+  const folder = await workspace(t);
+  await copyExample(folder);
+  const written = JSON.parse((await invoke("write", folder)).stdout);
+  assert.equal(written.inputPath, undefined);
+  const receipt = JSON.parse(await readFile(written.receiptPath, "utf8"));
+  assert.equal(receipt.artifacts.input, undefined);
+  assert.equal((await readdir(join(folder, ".project-role-match"))).length, 3);
+});
+
+test("list reads every receipt in the report directory", async (t) => {
+  const folder = await workspace(t);
+  const root = join(folder, "project");
+  await copyV2Project(root);
+  await invoke("write", root, v2Input, cli, ["--quality", "strict"]);
+  await invoke("write", root, v2Input, cli, ["--quality", "strict", "--stage", "card"]);
+
+  const listed = JSON.parse((await run(process.execPath, [cli, "list", "--root", root])).stdout);
+  assert.equal(listed.ok, true);
+  assert.equal(listed.count, 2);
+  assert.deepEqual(listed.reports.map(({ stage }) => stage).sort(), ["card", "full"]);
+  const full = listed.reports.find(({ stage }) => stage === "full");
+  assert.equal(full.role, "Java 后端工程师");
+  assert.equal(full.project, "预约样例 bookings");
+  assert.equal(full.must, "2/2");
+  assert.equal(full.highlights, 1);
+  assert.match(full.input, /\.input\.json$/);
+  assert.match(full.drill, /\.drill\.html$/);
+  const card = listed.reports.find(({ stage }) => stage === "card");
+  assert.equal(card.drill, "");
+
+  const markdown = (await run(process.execPath, [cli, "list", "--root", root, "--format", "markdown"])).stdout;
+  assert.match(markdown, /\| 时间 \| 岗位 \| 项目 \| 阶段 \| 必备 \| 加分 \| 亮点 \| 门禁 \|/);
+  assert.match(markdown, /Java 后端工程师/);
+  assert.match(markdown, /列表只读回执/);
+});
+
+test("list handles an empty report directory", async (t) => {
+  const folder = await workspace(t);
+  const listed = JSON.parse((await run(process.execPath, [cli, "list", "--root", folder])).stdout);
+  assert.equal(listed.count, 0);
+  const markdown = (await run(process.execPath, [cli, "list", "--root", folder, "--format", "markdown"])).stdout;
+  assert.match(markdown, /还没有回执/);
+});
+
+test("verify --fail-on-stale turns changed sources into a failing check", async (t) => {
+  const folder = await workspace(t);
+  const root = join(folder, "project");
+  await copyV2Project(root);
+  const written = JSON.parse((await invoke("write", root, v2Input, cli, ["--quality", "strict"])).stdout);
+
+  // 先确认干净状态下退出码为 0。
+  const clean = await run(process.execPath, [cli, "verify", "--root", root, "--receipt", written.receiptPath, "--check-sources", "--fail-on-stale"]);
+  assert.equal(JSON.parse(clean.stdout).ok, true);
+  assert.equal(JSON.parse(clean.stdout).sources.stale.length, 0);
+
+  const schemaPath = join(root, "schema.sql");
+  const original = await readFile(schemaPath, "utf8");
+  await writeFile(schemaPath, original.replace("UNIQUE (user_id, slot_id)", "UNIQUE (user_id, slot_id, note)"), "utf8");
+
+  // 只报告模式：仍然退出 0。
+  const reported = await run(process.execPath, [cli, "verify", "--root", root, "--receipt", written.receiptPath, "--check-sources"]);
+  assert.equal(JSON.parse(reported.stdout).ok, true);
+  assert.equal(JSON.parse(reported.stdout).sources.ok, false);
+
+  await assert.rejects(
+    run(process.execPath, [cli, "verify", "--root", root, "--receipt", written.receiptPath, "--check-sources", "--fail-on-stale"]),
+    (error) => {
+      assert.equal(error.code, 1);
+      const payload = JSON.parse(error.stdout);
+      assert.equal(payload.ok, false);
+      assert.deepEqual(payload.sources.stale.map(({ path }) => path), ["schema.sql"]);
+      assert.match(error.stderr, /no longer match the working tree/);
+      return true;
+    },
+  );
+});
+
+test("baseline prints a curated generic role profile", async (t) => {
+  const folder = await workspace(t);
+  const java = JSON.parse((await run(process.execPath, [cli, "baseline", "--role", "java-backend"], { cwd: folder })).stdout);
+  assert.equal(java.id, "java-backend");
+  assert.equal(java.source, "role-baseline");
+  assert.equal(java.items.length >= 8 && java.items.length <= 12, true);
+  assert.ok(java.items.filter((item) => item.priority === "must").length >= 4);
+  assert.match(java.note, /不是任何公司的真实 JD/);
+  // 别名也能命中，省得记 id。
+  const alias = JSON.parse((await run(process.execPath, [cli, "baseline", "--role", "前端"], { cwd: folder })).stdout);
+  assert.equal(alias.id, "frontend");
+
+  const markdown = (await run(process.execPath, [cli, "baseline", "--role", "qa", "--format", "markdown"], { cwd: folder })).stdout;
+  assert.match(markdown, /# 测试开发通用岗位画像/);
+  assert.match(markdown, /\*\*必备（\d+）\*\*/);
+  assert.match(markdown, /\*\*加分（\d+）\*\*/);
+
+  const index = JSON.parse((await run(process.execPath, [cli, "baseline"], { cwd: folder })).stdout);
+  assert.equal(index.roles.length, 5);
+
+  await assert.rejects(
+    run(process.execPath, [cli, "baseline", "--role", "不存在的岗位"], { cwd: folder }),
+    /Unknown role baseline.*java-backend/,
   );
 });

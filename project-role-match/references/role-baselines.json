@@ -1,0 +1,92 @@
+{
+  "note": "通用岗位画像，由 AI 按岗位常见职责整理，不是任何公司的真实 JD。用它当核对基准时必须显式标注「AI 生成的通用基准」，并在报告里提示补充真实 JD 复核。条目只给要求文本与优先级，level、evidenceRefs 和 note 必须按项目源码逐条判定后再填。",
+  "roles": [
+    {
+      "id": "java-backend",
+      "label": "Java 后端通用岗位画像（AI 生成，非用户 JD）",
+      "aliases": ["java", "后端", "java后端", "backend", "java-backend-developer"],
+      "items": [
+        { "id": "JB-01", "text": "熟悉 Java 语言基础：集合、泛型、异常与并发工具类，能读懂并修改现有服务代码", "priority": "must" },
+        { "id": "JB-02", "text": "掌握 Spring Boot 分层开发与依赖注入，能按 Controller/Service/Repository 组织业务", "priority": "must" },
+        { "id": "JB-03", "text": "能设计 REST 接口，处理参数校验、统一错误码与幂等", "priority": "must" },
+        { "id": "JB-04", "text": "掌握关系型数据库建模与 SQL，理解索引、执行计划与慢查询定位", "priority": "must" },
+        { "id": "JB-05", "text": "理解事务与隔离级别，能处理并发写入与重复提交", "priority": "must" },
+        { "id": "JB-06", "text": "熟悉持久层框架（MyBatis/JPA）与连接池配置", "priority": "must" },
+        { "id": "JB-07", "text": "具备单元测试与接口测试习惯（JUnit、MockMvc 等）", "priority": "must" },
+        { "id": "JB-08", "text": "了解 Redis 缓存使用与缓存一致性处理", "priority": "plus" },
+        { "id": "JB-09", "text": "了解消息队列（Kafka/RocketMQ）与最终一致性方案", "priority": "plus" },
+        { "id": "JB-10", "text": "有容器化部署与日志监控经验（Docker、Prometheus/ELK）", "priority": "plus" },
+        { "id": "JB-11", "text": "能定位线上问题：慢 SQL、线程池打满、GC 异常", "priority": "plus" }
+      ]
+    },
+    {
+      "id": "frontend",
+      "label": "前端开发通用岗位画像（AI 生成，非用户 JD）",
+      "aliases": ["前端", "fe", "web", "frontend", "前端开发"],
+      "items": [
+        { "id": "FE-01", "text": "熟悉 HTML/CSS/JavaScript（ES6+）与浏览器渲染、事件循环机制", "priority": "must" },
+        { "id": "FE-02", "text": "掌握至少一个主流框架（Vue 3 或 React）与组件化开发", "priority": "must" },
+        { "id": "FE-03", "text": "能用 TypeScript 定义接口与组件 props，处理类型收窄与泛型", "priority": "must" },
+        { "id": "FE-04", "text": "掌握状态管理（Pinia/Redux）与组件间通信", "priority": "must" },
+        { "id": "FE-05", "text": "能对接 REST/GraphQL 接口，处理 loading、错误与空态", "priority": "must" },
+        { "id": "FE-06", "text": "具备响应式布局与移动端适配经验", "priority": "must" },
+        { "id": "FE-07", "text": "会用构建工具（Vite/Webpack）与包管理，理解打包产物与分包", "priority": "must" },
+        { "id": "FE-08", "text": "关注可访问性：语义化标签、键盘操作、ARIA", "priority": "plus" },
+        { "id": "FE-09", "text": "有性能优化经验：首屏、懒加载、图片与缓存策略", "priority": "plus" },
+        { "id": "FE-10", "text": "有前端测试经验（Vitest/Jest、Playwright/Cypress）", "priority": "plus" },
+        { "id": "FE-11", "text": "了解 SSR/SSG 与前端部署（Next/Nuxt、CDN、灰度）", "priority": "plus" }
+      ]
+    },
+    {
+      "id": "ai-app",
+      "label": "AI 应用开发通用岗位画像（AI 生成，非用户 JD）",
+      "aliases": ["ai", "ai应用", "大模型", "llm", "ai-app", "算法应用"],
+      "items": [
+        { "id": "AI-01", "text": "能调用大模型 API（OpenAI/Claude/国内模型），处理流式输出与超时重试", "priority": "must" },
+        { "id": "AI-02", "text": "掌握 Prompt 设计与结构化输出（JSON schema、function calling）", "priority": "must" },
+        { "id": "AI-03", "text": "掌握 RAG 链路：切分、向量化、检索、重排与上下文拼装", "priority": "must" },
+        { "id": "AI-04", "text": "能评估检索与回答质量，有离线评测集与指标口径", "priority": "must" },
+        { "id": "AI-05", "text": "处理幻觉与边界：拒答、引用来源、置信度提示", "priority": "must" },
+        { "id": "AI-06", "text": "具备后端服务能力（Python/Node），能把模型能力封装成接口", "priority": "must" },
+        { "id": "AI-07", "text": "了解向量库（pgvector/Milvus/FAISS）与索引参数取舍", "priority": "plus" },
+        { "id": "AI-08", "text": "有 Agent 或工具调用编排经验：多步任务、失败重试、可观测", "priority": "plus" },
+        { "id": "AI-09", "text": "关注成本与延迟：缓存、批处理、模型分级路由", "priority": "plus" },
+        { "id": "AI-10", "text": "有安全合规意识：提示注入、敏感信息脱敏、内容审核", "priority": "plus" }
+      ]
+    },
+    {
+      "id": "data-analysis",
+      "label": "数据分析通用岗位画像（AI 生成，非用户 JD）",
+      "aliases": ["数据", "数据分析", "da", "data", "data-analysis", "商业分析"],
+      "items": [
+        { "id": "DA-01", "text": "熟练 SQL：多表关联、窗口函数、聚合与查询性能优化", "priority": "must" },
+        { "id": "DA-02", "text": "掌握 Python 数据分析栈（pandas/numpy）处理中等规模数据", "priority": "must" },
+        { "id": "DA-03", "text": "能设计指标体系与口径，避免同名不同义", "priority": "must" },
+        { "id": "DA-04", "text": "具备数据清洗与异常值处理经验，能说明处理规则", "priority": "must" },
+        { "id": "DA-05", "text": "能做可视化与结论表达：图表选型、口径标注、结论边界", "priority": "must" },
+        { "id": "DA-06", "text": "理解 A/B 实验设计与显著性判断，能识别常见统计陷阱", "priority": "must" },
+        { "id": "DA-07", "text": "了解数据仓库分层（ODS/DWD/DWS/ADS）与调度依赖", "priority": "plus" },
+        { "id": "DA-08", "text": "有 BI 工具经验（Tableau/Superset/QuickBI）", "priority": "plus" },
+        { "id": "DA-09", "text": "会用统计与因果方法（回归、假设检验、倾向得分）", "priority": "plus" },
+        { "id": "DA-10", "text": "有数据质量监控与血缘意识", "priority": "plus" }
+      ]
+    },
+    {
+      "id": "qa",
+      "label": "测试开发通用岗位画像（AI 生成，非用户 JD）",
+      "aliases": ["测试", "qa", "test", "测试开发", "qa-engineer"],
+      "items": [
+        { "id": "QA-01", "text": "能根据需求设计测试用例，覆盖正常、边界与异常路径", "priority": "must" },
+        { "id": "QA-02", "text": "掌握接口测试（Postman/pytest/requests），能做断言与测试数据准备", "priority": "must" },
+        { "id": "QA-03", "text": "理解缺陷生命周期，能写清复现步骤、期望结果与实际结果", "priority": "must" },
+        { "id": "QA-04", "text": "会做回归与冒烟测试，维护可复用的用例库", "priority": "must" },
+        { "id": "QA-05", "text": "具备基础自动化能力（Selenium/Playwright/Cypress 任一）", "priority": "must" },
+        { "id": "QA-06", "text": "有性能测试经验（JMeter/Locust），能读吞吐、延迟与错误率", "priority": "plus" },
+        { "id": "QA-07", "text": "能做接口 Mock 与测试数据构造", "priority": "plus" },
+        { "id": "QA-08", "text": "了解 CI 集成与测试报告（Jenkins/GitHub Actions）", "priority": "plus" },
+        { "id": "QA-09", "text": "有安全测试意识：越权、注入、敏感信息泄露", "priority": "plus" },
+        { "id": "QA-10", "text": "能推动质量度量：缺陷密度、逃逸率、回归覆盖率", "priority": "plus" }
+      ]
+    }
+  ]
+}

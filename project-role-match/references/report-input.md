@@ -207,6 +207,8 @@ Agent 从项目清单和 Git remote 读取可核实的项目信息，角色、�
 
 只有岗位名称时，`jd.source` 填 `"role-baseline"`，`jd.label` 必须标明 AI 生成、非用户 JD。报告会在决策卡和待核实事项里提示补充真实 JD 复核。不得把通用画像条目写成用户公司的实际要求。
 
+现成条目在 [`role-baselines.json`](role-baselines.json)：Java 后端（`java-backend`）、前端（`frontend`）、AI 应用（`ai-app`）、数据分析（`data-analysis`）、测试开发（`qa`），每套 8–12 项、must/plus 分开。用 `baseline --role <id|别名>` 直接取（`--format markdown` 输出可勾选清单），取到条目后**仍要按项目源码逐条补 `level`、`evidenceRefs`、`note`**，不能把通用画像直接当成已核对的结论。
+
 ### 最小可运行示例（v2）
 
 下面这份输入配合 `examples/booking/` 可以直接跑通 `--quality strict`，字段是 v2 的下限：1 个匹配点、3 处不同位置的证据（入口 / 实现 / 接入，缺接入就只能写 `partial`）、3 道追问、1 条行为型 bullet、1 条追问、1 段讲稿三档，外加可选的 `project`。从零写报告时先照抄结构，再把 `path`/`startLine`/`excerpt` 换成自己项目里**真实读到**的内容（`excerpt` 逐行匹配、保留缩进），最后用 `check` 验证。
@@ -306,7 +308,7 @@ schemaVersion 2 按报告阶段启用额外门禁。
 
 ## 输出
 
-`check` 校验输入与源码，`write` 校验通过后保存同名 Markdown、独立 HTML 和门禁回执；完整版另存 `-drill.html` 交互式练习页（遮答案、自评会/模糊/不会，进度存浏览器 `localStorage`）。成功时标准输出为 JSON，含 `ok`、`matches`、`citations`、`quality`；写入时另含 `path`（Markdown）、`htmlPath`、`receiptPath`，有练习页时加 `drillPath` 与 `drillItems`。`quality` 含 `profile`、`ok`、`gates`、`errors`、`warnings`。失败时返回非零退出码并输出原因。`schemaVersion` 不出现在 stdout 与回执中。
+`check` 校验输入与源码，`write` 校验通过后保存同名 Markdown、独立 HTML 和门禁回执；完整版另存 `-drill.html` 交互式练习页（遮答案、自评会/模糊/不会，进度存浏览器 `localStorage`）。成功时标准输出为 JSON，含 `ok`、`matches`、`citations`、`quality`；写入时另含 `path`（Markdown）、`htmlPath`、`receiptPath`，有练习页时加 `drillPath` 与 `drillItems`，v2 另含 `inputPath`（原始输入）。`quality` 含 `profile`、`ok`、`gates`、`errors`、`warnings`。失败时返回非零退出码并输出原因。`schemaVersion` 不出现在 stdout 与回执中。
 
 **`check --format markdown`** 直接输出报告正文（与 `.md` 同源），供纯聊天交付使用，避免 Agent 自己重渲染后与校验结果不一致；`--format json` 是默认值，只允许 `json`/`markdown`，`write` 不接受 `markdown`。
 
@@ -346,7 +348,8 @@ node "<Skill目录>/bin/project-role-match.mjs" compare \
 - `coverage`（v2）：必备/加分项的已证实、部分证实、未证实、未实现计数。
 - `highlights`（v2）：主打亮点标题；`project`（v2）：项目名/角色/时间。
 - `quality` 含 `profile`、`ok`、`gates`、`errors`、`warnings`。v1 的 `gates` 依次为 `citations`、`structure`、`questions`、`coverage`。v2 按阶段启用上文列出的门禁。每项含 `status`（`pass`/`warn`/`fail`）、自己的计数和 `issues`。
-- `artifacts`：Markdown、HTML 与（完整版）drill 页的 `path`（项目根目录相对路径）、`sha256`、`bytes`
+- `artifacts`：Markdown、HTML、（完整版）drill 页与 `.input.json` 的 `path`（项目根目录相对路径）、`sha256`、`bytes`。v1 只记前两项。
+- `git`（v2，能检测到时）：`head`（短提交号）与 `dirty`（未提交改动数）。分析时的代码基线，配合 `sources[]` 判断报告是否过期。
 
 回执只在 `write` 成功时写入；`check` 不写文件但返回同样的 `quality` 对象。
 
@@ -354,9 +357,15 @@ node "<Skill目录>/bin/project-role-match.mjs" compare \
 
 `verify --root <项目根目录> --receipt <回执路径|->` 读取回执，重新计算 Markdown 和 HTML 的 SHA-256 与字节数，并检查回执 schema、产物是否缺失及路径边界。成功时输出每个产物的 `status: "match"`、预期/实际哈希和字节数；文件缺失、被修改、路径越界或 schema 不匹配时返回非零退出码并列出原因。`--receipt -` 从标准输入读取回执。
 
-追加 `--check-sources` 会按回执里的 `sources[]` 重算每条引用的摘录哈希，输出 `sources: { ok, checked, stale[] }`。`stale` 的 `status` 取值：`mismatch`（行错位或内容改了）、`missing`（文件已删）、`unreadable`、`outside`（越出项目）、`invalid-path`/`invalid-lines`（快照本身异常）。该检查只报告不阻断：`sources.ok` 为 `false` 时整体 `ok` 仍为 `true`，由你判断是否重跑报告。v1 回执没有 `sources`，返回 `checked: 0` 和说明。
+追加 `--check-sources` 会按回执里的 `sources[]` 重算每条引用的摘录哈希，输出 `sources: { ok, checked, stale[] }`。`stale` 的 `status` 取值：`mismatch`（行错位或内容改了）、`missing`（文件已删）、`unreadable`、`outside`（越出项目）、`invalid-path`/`invalid-lines`（快照本身异常）。默认只报告不阻断：`sources.ok` 为 `false` 时整体 `ok` 仍为 `true`，由你判断是否重跑报告。v1 回执没有 `sources`，返回 `checked: 0` 和说明。
 
-两个产物的相对路径均须以 `.project-role-match/` 开头，解析后的文件也须位于该目录下。
+**`--fail-on-stale`**（隐含 `--check-sources`）把源码变更变成失败：有任一失效引用时输出 `ok: false`、列出失效的 `path:startLine`、以退出码 1 结束，stderr 给出「重新生成报告」的提示。适合投递前或 CI 里当最后一道闸。`.input.json` 被删或改动同样会让 `verify` 失败。
+
+所有产物的相对路径均须以 `.project-role-match/` 开头，解析后的文件也须位于该目录下。
+
+### 列出历史报告（`list`）
+
+`list --root <项目根目录> [--format json|markdown]` 扫描 `.project-role-match/` 下的回执，输出时间、岗位、项目、阶段、必备/加分覆盖、亮点数、门禁状态，以及 markdown / drill / input 三个产物是否存在。排序按生成时间倒序。它只读回执、不读源码，所以很快；想确认引用是否还对得上仍然要 `verify --check-sources`。
 
 ## 常见报错对照
 

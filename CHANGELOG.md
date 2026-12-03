@@ -17,6 +17,11 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- `write` 把这次用的原始输入存成同名 `.input.json`，回执记录 `artifacts.input` 与分析时的 `git { head, dirty }`；复盘、交接和复现判断不用再拼一遍 JSON，输入被改或删除时 `verify` 会失败。
+- `list --root <项目根目录>` 扫描回执，输出时间、岗位、项目、阶段、必备/加分覆盖、亮点数、门禁状态与产物存在情况；`--format markdown` 可直接贴进聊天。
+- `verify --check-sources --fail-on-stale`：有引用对不上当前工作树时输出 `ok: false`、列出失效位置并以退出码 1 结束，可放进 CI 或投递前的最后一道检查；默认行为不变，仍只报告不阻断。
+- `references/chat-only.md`：可直接粘进 ChatGPT 的提示词模板（占位符 + 引用要求 + 四段结构）和一份不依赖 CLI 的交付前自检清单，列出「只有入口不算已实现」「没跑过别说跑了」等必查项。
+- `references/role-baselines.json` 与 `baseline` 子命令：Java 后端、前端、AI 应用、数据分析、测试开发五套通用岗位画像，每套 8–12 项、must/plus 分开；`baseline --role java-backend` 直接取，别名（「前端」「测试」）也认。画像只给条目和优先级，`level`/`evidenceRefs` 仍须按源码判定。
 - `knowledgeMap`: 按索引 / 事务隔离 / 锁 / 缓存 / MQ 五类生成的「八股/知识地图」。每个主题标注本项目证据深度（已证实 / 部分证实 / 未证实），没有证据的主题在报告里明说「通用八股」；五类缺哪类必须在 `gaps` 里交代，否则 `practice` 门禁拦截。
 - `-drill.html` 交互式练习页（仅完整版）：主问题、追问树、知识地图题摊平成卡片，默认遮答案，自评「会 / 模糊 / 不会」存在浏览器 `localStorage`，支持状态/题型筛选、进度统计和一键重置。单文件、零外部请求。
 - 追问树支持 2–3 层：`followups[].parentFollowup` 指向前一条追问，报告按父子顺序缩进并标 `L2`/`L3`；第四层和指向自身/后续条目会报错。

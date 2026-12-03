@@ -74,6 +74,8 @@ export function buildReceipt({ root, report, toolVersion, paths }) {
       gaps: report.reportData.gaps.length,
     },
     ...(comparisonSnapshot ?? {}),
+    // 分析时的仓库状态：compare 看结论变化，git 看代码基线，两者合起来才是一次可复现的复盘。
+    ...(report.git ? { git: { head: report.git.head, dirty: report.git.dirty } } : {}),
     ...(sourceSnapshots ? { sources: sourceSnapshots } : {}),
     ...(report.stage && report.stage !== "full" ? { stage: report.stage } : {}),
     quality: {
@@ -88,6 +90,9 @@ export function buildReceipt({ root, report, toolVersion, paths }) {
       html: artifactRecord(root, paths.htmlPath, report.html),
       ...(paths.drillPath && report.drillHtml
         ? { drill: artifactRecord(root, paths.drillPath, report.drillHtml) }
+        : {}),
+      ...(paths.inputPath && report.inputJson
+        ? { input: artifactRecord(root, paths.inputPath, report.inputJson) }
         : {}),
     },
   };
@@ -232,7 +237,11 @@ export async function verifyReceipt({ root, receipt, checkSources = false }) {
 
   const artifacts = {};
   // drill 页是 v2 完整版新增的第三个产物；老回执没有它，跳过而不是判失败。
-  const kinds = ["markdown", "html", ...(receipt.artifacts?.drill ? ["drill"] : [])];
+  const kinds = [
+    "markdown", "html",
+    ...(receipt.artifacts?.drill ? ["drill"] : []),
+    ...(receipt.artifacts?.input ? ["input"] : []),
+  ];
   for (const kind of kinds) {
     artifacts[kind] = await verifyArtifact(root, kind, receipt.artifacts?.[kind], issues);
   }

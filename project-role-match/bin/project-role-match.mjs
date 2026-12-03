@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { readFileSync } from "node:fs";
-import { lstat, mkdir, open, readFile, realpath, stat, unlink } from "node:fs/promises";
+import { lstat, mkdir, open, readFile, readdir, realpath, stat, unlink } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
 import { isAbsolute, join, relative, sep } from "node:path";
@@ -34,7 +34,8 @@ async function detectGitRevision(root) {
     const commit = head.stdout.trim();
     if (!commit) return null;
     const dirty = status.stdout.split("\n").filter(Boolean).length;
-    return `${commit}${dirty ? `（${dirty} 处未提交改动）` : ""}`;
+    // 结构化存一份（回执与 list 要用），同时保留给人看的一行文本。
+    return { head: commit, dirty, text: `${commit}${dirty ? `（${dirty} 处未提交改动）` : ""}` };
   } catch {
     return null;
   }
@@ -46,7 +47,9 @@ const usage = `Usage:
   node project-role-match.mjs check --root <project-root> --input <report.json|-> [--quality standard|strict] [--stage card|full|brief|improve] [--format json|markdown] [--include-excerpts] [--json-errors]
   node project-role-match.mjs write --root <project-root> --input <report.json|-> [--quality standard|strict] [--stage card|full|brief|improve] [--include-excerpts] [--json-errors]
   node project-role-match.mjs verify --root <project-root> --receipt <receipt.json|-> [--check-sources]
-  node project-role-match.mjs compare --root <project-root> --before <receipt.json> --after <receipt.json> [--format json|markdown]`;
+  node project-role-match.mjs compare --root <project-root> --before <receipt.json> --after <receipt.json> [--format json|markdown]
+  node project-role-match.mjs list --root <project-root> [--format json|markdown]
+  node project-role-match.mjs baseline [--role <id|alias>] [--format json|markdown]`;
 
 function requiredText(value, name, { singleLine = false } = {}) {
   if (typeof value !== "string" || !value.trim() || (singleLine && /[\r\n]/.test(value))) {
@@ -815,7 +818,7 @@ async function buildReport(input, root, profile, schemaVersion = "1", stage = "f
   // v1 分支保持冻结：不裁剪标点、不追加上下文。
   const git = schemaVersion === "2" ? await detectGitRevision(root) : null;
   const revisionText = schemaVersion === "2"
-    ? [revision.replace(/[。.]\s*$/, ""), git ? `git ${git}` : ""].filter(Boolean).join(" · ")
+    ? [revision.replace(/[。.]\s*$/, ""), git ? `git ${git.text}` : ""].filter(Boolean).join(" · ")
     : revision;
 
   const report = {
@@ -853,6 +856,7 @@ async function buildReport(input, root, profile, schemaVersion = "1", stage = "f
     role,
     reportData: report,
     coverage,
+    git,
     artifactBase,
     markdown: improve ? renderMarkdownImprove(report, v2) : v2
       ? (v2.stage === "brief" ? renderMarkdownBrief(report, v2) : renderMarkdownV2(report, v2, renderOptions))
@@ -862,6 +866,9 @@ async function buildReport(input, root, profile, schemaVersion = "1", stage = "f
       : renderReportHtml(report),
     drillHtml: hasDrill ? renderDrillHtml(report, v2, drill) : "",
     drillItems: hasDrill ? drill.items.length : 0,
+    // 原始输入要一起落盘：半年后想复现或核对当时的判断，只看报告不够。
+    // v1 产物完全冻结（九件 golden 锁字节），所以只给 v2 存输入。
+    inputJson: schemaVersion === "2" ? (options.inputJson ?? "") : "",
     schemaVersion,
     stage,
     v2,
@@ -903,6 +910,7 @@ async function saveReport(root, report, toolVersion) {
   const base = report.artifactBase ?? reportBaseName(report.role, report.stage);
   // drill 页只在完整版产出；v1、card、brief、improve 都不带。
   const hasDrill = Boolean(report.drillHtml);
+  const hasInput = Boolean(report.inputJson);
 
   for (let index = 1; ; index += 1) {
     const suffix = index === 1 ? "" : `-${index}`;
@@ -910,6 +918,7 @@ async function saveReport(root, report, toolVersion) {
       markdownPath: join(directory, `${base}${suffix}.md`),
       htmlPath: join(directory, `${base}${suffix}.html`),
       ...(hasDrill ? { drillPath: join(directory, `${base}${suffix}.drill.html`) } : {}),
+      ...(hasInput ? { inputPath: join(directory, `${base}${suffix}.input.json`) } : {}),
       receiptPath: join(directory, `${base}${suffix}.receipt.json`),
     };
     const reserved = [];
@@ -933,12 +942,17 @@ async function saveReport(root, report, toolVersion) {
         await reserved[next].file.writeFile(report.drillHtml, "utf8");
         next += 1;
       }
+      if (hasInput) {
+        await reserved[next].file.writeFile(report.inputJson, "utf8");
+        next += 1;
+      }
       await reserved[next].file.writeFile(receiptContent, "utf8");
       await Promise.allSettled(reserved.map(({ file }) => file.close()));
       return {
         path: paths.markdownPath,
         htmlPath: paths.htmlPath,
         ...(paths.drillPath ? { drillPath: paths.drillPath } : {}),
+        ...(paths.inputPath ? { inputPath: paths.inputPath } : {}),
         receiptPath: paths.receiptPath,
         receipt,
       };
@@ -988,6 +1002,115 @@ async function saveComparison(root, comparison, markdown, html) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// 复盘：列出目录里所有回执；纯聊天与通用画像都靠文件，不进报告输入校验。
+// ---------------------------------------------------------------------------
+
+const coverageLabels = {
+  verified: "已证实", partial: "部分证实", unverified: "未证实", "not-implemented": "未实现",
+};
+
+function bucketFromLevels(items) {
+  const bucket = { total: 0, verified: 0, partial: 0, unverified: 0, "not-implemented": 0 };
+  for (const { level } of items) {
+    if (bucket[level] === undefined) continue;
+    bucket.total += 1;
+    bucket[level] += 1;
+  }
+  return bucket;
+}
+
+function summarizeBucket(bucket) {
+  if (!bucket || !bucket.total) return "—";
+  const evidenced = bucket.verified + bucket.partial;
+  const gaps = bucket.unverified + bucket["not-implemented"];
+  return gaps ? `${evidenced}/${bucket.total}（缺 ${gaps}）` : `${evidenced}/${bucket.total}`;
+}
+
+// 列表只读回执，不读源码：想确认引用是否还对得上，用 verify --check-sources。
+async function listReceipts(root) {
+  const directory = join(root, reportDirectory);
+  let entries;
+  try {
+    entries = await readdir(directory);
+  } catch (error) {
+    if (error.code === "ENOENT") return [];
+    throw error;
+  }
+  const rows = [];
+  for (const name of entries.filter((entry) => entry.endsWith(".receipt.json")).sort()) {
+    const path = join(directory, name);
+    try {
+      const receipt = JSON.parse(normalizeLines(await readFile(path, "utf8")));
+      const items = Array.isArray(receipt.jd?.items) ? receipt.jd.items : [];
+      const must = receipt.coverage?.must ?? bucketFromLevels(items.filter((item) => item.priority === "must"));
+      const plus = receipt.coverage?.plus ?? bucketFromLevels(items.filter((item) => item.priority === "plus"));
+      rows.push({
+        receipt: relative(root, path).split(sep).join("/"),
+        generatedAt: receipt.generatedAt ?? "",
+        role: receipt.role ?? "",
+        project: receipt.project?.name ?? "",
+        stage: receipt.stage ?? "full",
+        must: summarizeBucket(must),
+        plus: summarizeBucket(plus),
+        highlights: Array.isArray(receipt.highlights) ? receipt.highlights.length : 0,
+        quality: receipt.quality?.ok === true ? "通过" : "未通过",
+        warnings: receipt.quality?.warnings?.length ?? 0,
+        git: receipt.git?.head ?? "",
+        dirty: receipt.git?.dirty ?? 0,
+        markdown: receipt.artifacts?.markdown?.path ?? "",
+        drill: receipt.artifacts?.drill?.path ?? "",
+        input: receipt.artifacts?.input?.path ?? "",
+      });
+    } catch (error) {
+      rows.push({ receipt: relative(root, path).split(sep).join("/"), error: error.message });
+    }
+  }
+  return rows.sort((a, b) => String(b.generatedAt).localeCompare(String(a.generatedAt)));
+}
+
+function renderListMarkdown(rows) {
+  if (!rows.length) return "目录里还没有回执。先跑一次 `write --quality strict`。\n";
+  const lines = [
+    "| 时间 | 岗位 | 项目 | 阶段 | 必备 | 加分 | 亮点 | 门禁 |",
+    "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    ...rows.map((row) => (row.error
+      ? `| — | （无法读取） | — | — | — | — | — | ${row.error} |`
+      : `| ${row.generatedAt.slice(0, 16).replace("T", " ")} | ${row.role} | ${row.project || "—"} | ${row.stage} | ${row.must} | ${row.plus} | ${row.highlights} | ${row.quality}${row.warnings ? `（${row.warnings} 条提示）` : ""} |`)),
+    "",
+    "> 列表只读回执，不重新核对源码；确认引用是否仍然有效用 `verify --check-sources --fail-on-stale`。",
+  ];
+  return `${lines.join("\n")}\n`;
+}
+
+async function loadRoleBaselines() {
+  const text = await readFile(new URL("../references/role-baselines.json", import.meta.url), "utf8");
+  return JSON.parse(text);
+}
+
+function resolveBaseline(baselines, key) {
+  const target = String(key).normalize("NFKC").toLowerCase().replace(/\s+/g, "");
+  return baselines.roles.find((role) => role.id === target
+    || (role.aliases ?? []).some((alias) => alias.normalize("NFKC").toLowerCase().replace(/\s+/g, "") === target));
+}
+
+function renderBaselineMarkdown(role, note) {
+  const must = role.items.filter((item) => item.priority === "must");
+  const plus = role.items.filter((item) => item.priority === "plus");
+  const section = (label, items) => [
+    `**${label}（${items.length}）**`,
+    ...items.map((item) => `- [ ] ${item.id}　${item.text}`),
+  ].join("\n");
+  return [
+    `# ${role.label}`,
+    `> ${note}`,
+    section("必备", must),
+    ...(plus.length ? [section("加分", plus)] : []),
+    "> 拿到条目后按项目源码逐条补 `level`、`evidenceRefs`（必要时 `note`），再写进 `jd.items[]`；缺 `level` 会被字段校验拦下。",
+    "",
+  ].join("\n\n");
+}
+
 async function main([command, ...args]) {
   if (!command || command === "--help" || command === "-h") {
     console.log(usage);
@@ -1005,6 +1128,8 @@ async function main([command, ...args]) {
       "../LICENSE",
       "../references/report-input.md",
       "../references/evidence-contract.md",
+      "../references/chat-only.md",
+      "../references/role-baselines.json",
     ];
     for (const relativePath of checked) {
       await readFile(new URL(relativePath, import.meta.url));
@@ -1024,6 +1149,7 @@ async function main([command, ...args]) {
         root: { type: "string" },
         receipt: { type: "string" },
         "check-sources": { type: "boolean" },
+        "fail-on-stale": { type: "boolean" },
       },
     });
     if (!values.root || !values.receipt) throw new Error(usage);
@@ -1043,17 +1169,26 @@ async function main([command, ...args]) {
     } catch (error) {
       throw new Error(`Receipt is not valid JSON: ${error.message}`);
     }
+    // --fail-on-stale 隐含 --check-sources：想让源码变更变成失败，就得先比对源码。
+    const failOnStale = values["fail-on-stale"] === true;
     const verified = await verifyReceipt({
       root,
       receipt,
-      checkSources: values["check-sources"] === true,
+      checkSources: values["check-sources"] === true || failOnStale,
     });
+    const stale = Boolean(verified.sources && !verified.sources.ok);
     console.log(JSON.stringify({
       ...verified,
+      ok: failOnStale ? !stale : verified.ok,
       receipt: values.receipt,
       tool: receipt.tool,
       generatedAt: receipt.generatedAt,
     }));
+    if (failOnStale && stale) {
+      const paths = verified.sources.stale.map(({ path, startLine }) => `${path}:${startLine ?? "?"}`).join(", ");
+      console.error(`project-role-match: ${verified.sources.stale.length} citation(s) no longer match the working tree (${paths}); regenerate the report before relying on it.`);
+      process.exitCode = 1;
+    }
     return;
   }
   if (command === "compare") {
@@ -1106,6 +1241,75 @@ async function main([command, ...args]) {
     }));
     return;
   }
+  if (command === "list") {
+    const { values } = parseArgs({
+      args,
+      options: { root: { type: "string" }, format: { type: "string" } },
+    });
+    if (!values.root) throw new Error(usage);
+    const format = values.format ?? "json";
+    if (format !== "json" && format !== "markdown") {
+      throw new Error('--format must be "json" or "markdown".');
+    }
+    const root = await realpath(values.root);
+    if (!(await stat(root)).isDirectory()) throw new Error("--root must point to a project directory.");
+    const rows = await listReceipts(root);
+    if (format === "markdown") {
+      process.stdout.write(renderListMarkdown(rows));
+      return;
+    }
+    console.log(JSON.stringify({ ok: true, directory: reportDirectory, count: rows.length, reports: rows }));
+    return;
+  }
+  if (command === "baseline") {
+    const { values } = parseArgs({
+      args,
+      options: { role: { type: "string" }, format: { type: "string" } },
+    });
+    const format = values.format ?? "json";
+    if (format !== "json" && format !== "markdown") {
+      throw new Error('--format must be "json" or "markdown".');
+    }
+    const baselines = await loadRoleBaselines();
+    if (!values.role) {
+      if (format === "markdown") {
+        const rows = baselines.roles.map((role) =>
+          `| ${role.id} | ${role.label} | ${role.items.length} | ${(role.aliases ?? []).join("、")} |`);
+        process.stdout.write([
+          "| id | 岗位 | 条目 | 别名 |",
+          "| --- | --- | --- | --- |",
+          ...rows,
+          "",
+          `> ${baselines.note}`,
+          "",
+        ].join("\n"));
+        return;
+      }
+      console.log(JSON.stringify({
+        ok: true,
+        note: baselines.note,
+        roles: baselines.roles.map(({ id, label, aliases, items }) => ({ id, label, aliases, items: items.length })),
+      }));
+      return;
+    }
+    const role = resolveBaseline(baselines, values.role);
+    if (!role) {
+      throw new Error(`Unknown role baseline: ${JSON.stringify(values.role)}. Available: ${baselines.roles.map(({ id }) => id).join(", ")}`);
+    }
+    if (format === "markdown") {
+      process.stdout.write(renderBaselineMarkdown(role, baselines.note));
+      return;
+    }
+    console.log(JSON.stringify({
+      ok: true,
+      id: role.id,
+      label: role.label,
+      source: "role-baseline",
+      note: baselines.note,
+      items: role.items,
+    }));
+    return;
+  }
   if (command !== "check" && command !== "write") throw new Error(usage);
   const { values } = parseArgs({
     args,
@@ -1150,6 +1354,7 @@ async function main([command, ...args]) {
   }
   const report = await buildReport(parsed, root, profile, schemaVersion, stage, {
     includeExcerpts: values["include-excerpts"] === true,
+    inputJson: `${JSON.stringify(parsed, null, 2)}\n`,
   });
   if (format === "markdown") {
     // 纯聊天交付时直接用 check 拿正文，避免 Agent 自己重渲染后与校验结果不一致。
@@ -1164,6 +1369,7 @@ async function main([command, ...args]) {
     path: saved.path,
     htmlPath: saved.htmlPath,
     ...(saved.drillPath ? { drillPath: saved.drillPath, drillItems: report.drillItems } : {}),
+    ...(saved.inputPath ? { inputPath: saved.inputPath } : {}),
     receiptPath: saved.receiptPath,
     matches: report.matches,
     citations: report.citations,

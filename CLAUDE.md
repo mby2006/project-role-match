@@ -15,7 +15,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 所有命令从仓库根目录执行。没有构建、打包或 lint 步骤，CLI 是可直接运行的零依赖 Node ESM。
 
 ```sh
-npm test                                  # CLI + evidence + report-v2 + report-quality + drill + compare + golden + frozen + metadata 测试
+npm test                                  # CLI + evidence + report-v2 + report-quality + drill + compare + baselines + golden + frozen + metadata 测试
 node --test test/cli.test.mjs             # 只跑 CLI 测试
 node --test --test-name-pattern "strict" test/cli.test.mjs   # 只跑匹配的用例
 npm run test:golden                       # 只跑四个示例的 golden 测试
@@ -40,6 +40,10 @@ node project-role-match/bin/project-role-match.mjs verify \
 # 两次报告对比：读两份回执，输出层级变化
 node project-role-match/bin/project-role-match.mjs compare \
   --root examples/booking --before <旧回执> --after <新回执>
+
+# 列出历史报告；取一份通用岗位画像
+node project-role-match/bin/project-role-match.mjs list --root examples/booking --format markdown
+node project-role-match/bin/project-role-match.mjs baseline --role java-backend --format markdown
 ```
 
 ## 架构
@@ -60,8 +64,8 @@ node project-role-match/bin/project-role-match.mjs compare \
 3. 逐条核对引用：文件存在、路径不越界、行号从 1 开始、摘录逐行完全匹配；换行统一为 LF
 4. `=2` 先做字段级校验（jd/candidate/decision/matches 新字段、证据引用命中、匹配度映射、量化数字来源），校验失败即非零退出、不写文件。随后运行质量门禁（`report-quality.mjs`）
 5. 渲染 Markdown 和独立 HTML：`=1` 用冻结的 `renderMarkdown`/`renderReportHtml`，`=2` 用 `renderMarkdownV2`/`renderReportHtmlV2`
-6. `write` 时用 `open(path, "wx")` 排他创建同一序号的 `.md`、`.html`、`.receipt.json`（完整版多一个 `.drill.html`，顺序为 md → html → drill → receipt）；遇到重名时清理本轮已创建的文件并尝试下一组序号。占用三个文件名后，依次写入 Markdown、HTML 和回执。捕获到写入错误时，会关闭文件句柄并尝试清理本轮创建的文件。以 `write` 成功返回作为完成标志，回执文件在写入内容前就已创建。
-7. `verify` 时读取回执，校验 schema、质量状态、产物路径边界、文件存在性、SHA-256 和字节数
+6. `write` 时用 `open(path, "wx")` 排他创建同一序号的 `.md`、`.html`、`.receipt.json`（完整版多一个 `.drill.html`，v2 另有 `.input.json`，顺序为 md → html → drill → input → receipt）；遇到重名时清理本轮已创建的文件并尝试下一组序号。占用三个文件名后，依次写入 Markdown、HTML 和回执。捕获到写入错误时，会关闭文件句柄并尝试清理本轮创建的文件。以 `write` 成功返回作为完成标志，回执文件在写入内容前就已创建。
+7. `verify` 时读取回执，校验 schema、质量状态、产物路径边界、文件存在性、SHA-256 和字节数；`--fail-on-stale` 把 `--check-sources` 的失效引用升级为 `ok:false` 加退出码 1
 
 关键设计：
 
@@ -76,6 +80,8 @@ node project-role-match/bin/project-role-match.mjs compare \
 - v1 HTML 使用冻结的 `stylesV1`，v2 HTML 使用独立的 `stylesV2Base` 和 `stylesV2`。v1 的九件 golden 由 SHA-256 清单锁定。
 - v2 的练面试与多岗位能力都在可选字段上：`knowledgeMap`（五类八股/知识地图）、`roleFit`、`targets`、`portfolio`，以及 `followups[].parentFollowup`（2–3 层追问）。校验与装配在 `report-v2.mjs`，渲染在 Markdown/HTML 两个渲染器，练习页在 `report-drill.mjs`。
 - `report-followups.mjs` 负责把追问数组重排成父子顺序（〔n〕仍用输入下标）；`report-pace.mjs` 估算讲稿时长（240 字/分钟），只用于展示与 `practice` 警告。
+- `list` 只读 `.project-role-match/*.receipt.json`，不碰源码；`baseline` 读 `references/role-baselines.json`，只输出条目与优先级，不预填 `level`。两者都不写文件。
+- v2 的 `.input.json` 是原始输入的 `JSON.stringify(parsed, null, 2)` 快照；v1 分支不产出（九件 golden 锁字节）。
 - `compare` 是独立子命令：读两份回执的 `jd.items` 比较层级变化，产物带 `-compare` 后缀，不写回执、不重读源码。回执因此记录 `jd`/`coverage`/`highlights`/`project`。
 - `--stage` 现在有 `card`/`full`/`brief`/`improve`；`improve` 只出补强清单，`card`/`brief`/`improve` 都不产 drill 页。
 - `=2` 的匹配度由 `jd.items[].level`（verified/partial/unverified/not-implemented）经固定映射表回填 `status`，模型不得手填；手填与映射不一致会报错。未证实/明确未实现的要求并入待核实。
@@ -104,6 +110,7 @@ node project-role-match/bin/project-role-match.mjs compare \
 - `test/report-quality.test.mjs`：直接测试 v1/v2 门禁、standard/strict 的分级与计数，以及非阻断警告
 - `test/drill.test.mjs`：练习页题目抽取、三层追问顺序、遮答案与本地进度、HTML 转义
 - `test/compare.test.mjs`：两次回执的层级变化、降级/移除识别、旧回执拒绝与双份渲染
+- `test/baselines.test.mjs`：`references/role-baselines.json` 的条目数、must/plus 分布、id 与别名唯一性
 - `test/golden.test.mjs`：对 `booking`、`search`、`rag`、`booking-interviewpack` 四个示例跑 strict，逐字节比对 Markdown/HTML，并比对规范化后的回执
 - `test/frozen.test.mjs`：校验 v1 基线的 SHA-256、单字节篡改检测和刷新守卫
 - `test/frozen-v1.json`：记录 `booking`、`search`、`rag` 的 Markdown、HTML 和回执共九件文件的原始字节哈希

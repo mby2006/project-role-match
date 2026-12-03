@@ -206,6 +206,11 @@
       "path": ".project-role-match/<date>-Java-后端工程师.drill.html",
       "sha256": "bdbc8068766e6a790aa919a9dfe1182c40f4843dbc386bd09f625a406690adeb",
       "bytes": 27733
+    },
+    "input": {
+      "path": ".project-role-match/<date>-Java-后端工程师.input.json",
+      "sha256": "95b439e1c89891464d821d5d50cb7a9a01d0c90d4bab30cb23677c4692353309",
+      "bytes": 25563
     }
   }
 }
