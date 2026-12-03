@@ -148,7 +148,7 @@ Agent 从项目清单和 Git remote 读取可核实的项目信息，角色、�
 - `points`：1–8 条要点，每条单行。
 - `questions`：0–3 道练习题，`{ question, answer, whenUnknown? }`，与主问题同口径。
 
-这份数据同时驱动报告里的「八股/知识地图」区块和 `-drill.html` 练习页；`unverified` 的主题在页面上标「通用八股」，提醒学生只讲原理、不要往项目上靠。
+这份数据用于报告里的「八股/知识地图」区块，其中的问题也会进入 `.drill.html` 练习页。`unverified` 的主题在页面上标「通用八股」，仅用于讲解原理。
 
 **`decision`**（决策卡）：
 
@@ -310,7 +310,7 @@ schemaVersion 2 按报告阶段启用额外门禁。
 
 ## 输出
 
-`check` 校验输入与源码，`write` 校验通过后保存同名 Markdown、独立 HTML 和门禁回执；完整版另存 `-drill.html` 交互式练习页（遮答案、自评会/模糊/不会，进度存浏览器 `localStorage`）。成功时标准输出为 JSON，含 `ok`、`matches`、`citations`、`quality`；写入时另含 `path`（Markdown）、`htmlPath`、`receiptPath`，有练习页时加 `drillPath` 与 `drillItems`，v2 另含 `inputPath`（原始输入）。`quality` 含 `profile`、`ok`、`gates`、`errors`、`warnings`。失败时返回非零退出码并输出原因。`schemaVersion` 不出现在 stdout 与回执中。
+`check` 校验输入与源码，`write` 校验通过后保存同名 Markdown、独立 HTML 和门禁回执。完整版包含可练问题时会生成同名 `.drill.html` 练习页。用生成的文件名打开报告时，HTML 里的练习入口会指向同目录、同序号的练习页。成功时标准输出为 JSON，含 `ok`、`matches`、`citations`、`quality`；写入时另含 `path`（Markdown）、`htmlPath`、`receiptPath`，有练习页时加 `drillPath` 与 `drillItems`，v2 另含 `inputPath`（原始输入）。`quality` 含 `profile`、`ok`、`gates`、`errors`、`warnings`。失败时返回非零退出码并输出原因。`schemaVersion` 不出现在 stdout 与回执中。
 
 **`check --format markdown`** 直接输出报告正文（与 `.md` 同源），供纯聊天交付使用，避免 Agent 自己重渲染后与校验结果不一致；`--format json` 是默认值，只允许 `json`/`markdown`，`write` 不接受 `markdown`。
 
@@ -333,7 +333,9 @@ node "<Skill目录>/bin/project-role-match.mjs" compare \
 
 `--stage card` 只输出决策卡版：决策卡、岗位要求逐条对照、待核实，**不渲染下钻**（项目做法/分析/面试讲法/主问题都不出现），一屏能看完；也**不要求** `scripts`/`scriptRefs`/`resumeBullets`/`followups`，门禁跳过 `deliverables`（共五道）。此时 `decision.highlights` 仍需 `pitch`（一句话亮点），否则决策卡只有标题。产物文件名带 `-card` 后缀，回执记录 `"stage": "card"`。
 
-`--stage brief` 输出一页面试速查卡：项目名/角色/技术栈一行（取自 `project`，未填则不显示）、行动建议、每个亮点一句话与首条证据、该亮点的**主问题与答法**（`questions[]`，含 `whenUnknown` 的「不会时怎么答」，与完整版同口径）、最多两个可能被追问的问题、「答不上来时」的说法（取自 `followups[].whenUnknown`）、**不要主动展开**（`avoid`）与**被问到要如实说明**（`gaps`）分列、通用画像时的岗位基准警示。文件名带 `-brief`，门禁同样跳过 `deliverables`；`followups` 缺失时只是不显示追问区块，不报错，主问题照常输出。
+`--stage brief` 输出一页面试速查卡：项目名/角色/技术栈一行（取自 `project`，未填则不显示）、行动建议、每个亮点一句话与最多两条来自不同文件的证据、该亮点的**主问题与答法**（`questions[]`，含 `whenUnknown` 的「不会时怎么答」，与完整版同口径）、最多两个可能被追问的问题、「答不上来时」的说法（取自 `followups[].whenUnknown`）、**不要主动展开**（`avoid`）与**被问到要如实说明**（`gaps`）分列、通用画像时的岗位基准警示。文件名带 `-brief`，门禁同样跳过 `deliverables`；`followups` 缺失时只是不显示追问区块，不报错，主问题照常输出。
+
+速查卡的 Markdown 和 HTML 都显示证据路径、起始行号和层级。选取顺序为实现、接入、运行、入口，同层按输入顺序选取。
 
 `--stage improve` 输出专门的补强清单，按必备要求、加分要求、其他待核实事项排序。支持 `check --format markdown`，`write` 产物带 `-improve` 后缀。输入保留 `role`、`basis`、`scope`、`jd`、`matches`、`gaps`；匹配点只需 `title` 和 `evidence`。`candidate`、`decision` 和面试交付物可以省略。此阶段校验引用、匹配点标题唯一性、JD 证据和补强字段。
 

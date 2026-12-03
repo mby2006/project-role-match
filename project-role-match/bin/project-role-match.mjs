@@ -7,7 +7,7 @@ import { execFile } from "node:child_process";
 import { join, resolve } from "node:path";
 import { parseArgs, promisify } from "node:util";
 import { renderReportHtml, renderReportHtmlBrief, renderReportHtmlImprove, renderReportHtmlV2 } from "./report-html.mjs";
-import { evidenceId } from "./report-evidence.mjs";
+import { evidenceId, evidenceLayerLabels, formatBriefEvidence } from "./report-evidence.mjs";
 import { evaluateReportQuality } from "./report-quality.mjs";
 import { buildReceipt, verifyReceipt } from "./report-receipt.mjs";
 import { normalizeLines, readSourceLines, reportDirectory, resolveArtifactFile, stagingPrefix, validSourcePath } from "./report-paths.mjs";
@@ -166,14 +166,6 @@ function markScriptBreaks(text, followups) {
   });
   return marked;
 }
-
-// 证据层级只影响「已证实」的判断依据，渲染时也让读者看见这条引用证明了什么。
-const evidenceLayerLabels = {
-  entry: "入口",
-  implementation: "实现",
-  integration: "接入",
-  runtime: "运行",
-};
 
 function formatCitationLines(citations) {
   return citations.map((citation) => {
@@ -416,7 +408,7 @@ function renderMarkdownImprove(report, v2) {
 }
 
 function renderMarkdownV2(report, v2, options = {}) {
-  const { includeExcerpts = false } = options;
+  const { includeExcerpts = false, hasDrill = false } = options;
   const citationsByTitle = new Map(report.matches.map((match) => [match.title, match.evidence]));
   const matchByTitle = new Map(report.matches.map((match) => [match.title, match]));
 
@@ -546,7 +538,7 @@ function renderMarkdownV2(report, v2, options = {}) {
     ? [
         "## 八股/知识地图",
         renderKnowledgeMapMarkdown(v2.knowledgeMap, v2.knowledgeCoverage),
-        "> 同名报告的 `-drill.html` 是交互式练习页：遮答案、自评会/模糊/不会，进度存在浏览器本地。",
+        ...(hasDrill ? ["> 同名报告的 `.drill.html` 是交互式练习页：遮答案、自评会/模糊/不会，进度存在浏览器本地。"] : []),
       ]
     : [];
 
@@ -667,23 +659,6 @@ function renderMarkdownV2(report, v2, options = {}) {
   ].join("\n\n") + "\n";
 }
 
-// 候场看证据要挑对地方：优先实现层，其次接入/运行，入口行最后；两条取自不同文件。
-const briefLayerPriority = { implementation: 0, integration: 1, runtime: 2, entry: 3 };
-
-function pickBriefCitations(match) {
-  if (!match?.evidence?.length) return [];
-  const ranked = [...match.evidence].sort(
-    (a, b) => (briefLayerPriority[a.layer] ?? 9) - (briefLayerPriority[b.layer] ?? 9),
-  );
-  const picked = [];
-  for (const citation of ranked) {
-    if (picked.length === 2) break;
-    if (picked.some((item) => item.path === citation.path)) continue;
-    picked.push(citation);
-  }
-  return picked;
-}
-
 // 面试前 10 分钟用的一页速查：只保留行动、亮点、主问题、追问与边界。
 function renderMarkdownBrief(report, v2) {
   const matchByTitle = new Map(report.matches.map((match) => [match.title, match]));
@@ -694,10 +669,8 @@ function renderMarkdownBrief(report, v2) {
     const data = v2.deliverablesByTitle.get(title);
     const lines = [`### ${index + 1}. ${title}`];
     if (data?.pitch) lines.push(data.pitch);
-    const citations = pickBriefCitations(match);
-    if (citations.length) {
-      lines.push(`证据：${citations.map((citation) => `${citation.path}:${citation.startLine}（${evidenceLayerLabels[citation.layer] ?? "证据"}）`).join(" · ")}`);
-    }
+    const evidence = formatBriefEvidence(match?.evidence);
+    if (evidence) lines.push(`证据：${evidence}`);
     // 主问题与完整版同口径：面试官最先问的三道，答案先源码行为、后通用原理，答不上来时给兜底。
     if (data?.questions?.length) {
       lines.push(`**主问题**\n\n${data.questions.map((entry, questionIndex) => {
@@ -848,13 +821,11 @@ async function buildReport(input, root, profile, schemaVersion = "1", stage = "f
     total: citations,
     issues: [],
   });
-  // drill 与报告同名，链接要能在渲染时写死；文件名统一由 reportBaseName 生成，
-  // 保存时再加 -2 这类同名序号（HTML 里的脚本会按当前地址再校正一次）。
   const artifactBase = reportBaseName(role, stage);
-  const renderOptions = { ...options, drillHref: `${artifactBase}.drill.html` };
   // 练面试页只在完整版产出：card/brief/improve 都不带讲稿与知识地图。
   const drill = v2 && v2.stage === "full" ? buildDrill(report, v2) : null;
   const hasDrill = Boolean(drill?.items.length);
+  const renderOptions = { ...options, hasDrill };
   return {
     role,
     reportData: report,
@@ -895,7 +866,7 @@ async function resolveToolVersion() {
   return fallbackToolVersion;
 }
 
-// 报告与 drill 共用同一个文件名前缀；渲染时要用它拼 drill 链接，保存时用它落盘。
+// 报告和练习页共用同一个文件名前缀，HTML 打开时从当前文件名解析练习页链接。
 function reportBaseName(role, stage) {
   const date = new Intl.DateTimeFormat("sv-SE").format(new Date());
   const slug = [...role.normalize("NFKC").replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "")]

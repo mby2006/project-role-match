@@ -1,4 +1,5 @@
 import { estimateSpeech, formatDuration, paceLabel } from "./report-pace.mjs";
+import { evidenceLayerLabels, formatBriefEvidence } from "./report-evidence.mjs";
 import { orderFollowups } from "./report-followups.mjs";
 import { describeKeywordCoverage } from "./report-resume.mjs";
 import { remediationDetails } from "./report-v2.mjs";
@@ -20,7 +21,7 @@ function renderInline(value) {
     .replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>");
 }
 
-function renderBlock(block) {
+function renderBlock(block, renderLine) {
   const lines = block.split("\n");
   const parts = [];
   let paragraph = [];
@@ -28,7 +29,7 @@ function renderBlock(block) {
 
   const flushParagraph = () => {
     if (!paragraph.length) return;
-    parts.push(`<p>${paragraph.map(renderInline).join("<br>")}</p>`);
+    parts.push(`<p>${paragraph.map(renderLine).join("<br>")}</p>`);
     paragraph = [];
   };
   const flushList = () => {
@@ -46,9 +47,9 @@ function renderBlock(block) {
       const tag = item[2] ? "ol" : "ul";
       if (list && list.tag !== tag) flushList();
       if (!list) list = { tag, items: [] };
-      list.items.push(renderInline(item[3]));
+      list.items.push(renderLine(item[3]));
     } else if (list && line.trim()) {
-      list.items[list.items.length - 1] += `<br>${renderInline(line.trim())}`;
+      list.items[list.items.length - 1] += `<br>${renderLine(line.trim())}`;
     } else if (!list) {
       paragraph.push(line);
     }
@@ -58,12 +59,12 @@ function renderBlock(block) {
   return parts.join("\n");
 }
 
-function renderRichText(value) {
+function renderRichText(value, renderLine = renderInline) {
   return String(value)
     .replace(/\r\n?/g, "\n")
     .trim()
     .split(/\n{2,}/)
-    .map(renderBlock)
+    .map((block) => renderBlock(block, renderLine))
     .filter(Boolean)
     .join("\n");
 }
@@ -1403,6 +1404,7 @@ const stylesV2 = `
 }
 .drill-link:hover { background: var(--accent-soft); }
 .sidebar nav a.nav-drill { color: var(--accent); }
+[data-drill-link][hidden] { display: none; }
 @media (min-width: 1180px) {
   .decision-grid { grid-template-columns: 1fr 1fr; gap: 20px 32px; }
   .decision-grid > div:last-child { grid-column: 1 / -1; }
@@ -1558,14 +1560,6 @@ function statusClass(status) {
   return "status-unverified";
 }
 
-// 证据层级只影响「已证实」的判断依据，渲染时也让读者看见这条引用证明了什么。
-const evidenceLayerLabels = {
-  entry: "入口",
-  implementation: "实现",
-  integration: "接入",
-  runtime: "运行",
-};
-
 function renderEvidenceList(evidence) {
   return evidence
     .map((citation) => {
@@ -1601,18 +1595,58 @@ function renderExcerptDetails(citations) {
   }).join("\n");
 }
 
-// 在已转义的 HTML 里给讲稿原句打标记；找不到就跳过，由清单兜底。
-function markBreaksInHtml(html, followups) {
-  let out = html;
-  followups.forEach((followup, index) => {
-    if (!followup?.trigger) return;
-    const needle = escapeHtml(followup.trigger);
-    const position = out.indexOf(needle);
-    if (position === -1) return;
-    const end = position + needle.length;
-    out = `${out.slice(0, position)}<mark class="break-point" title="可能被追问：${escapeHtml(followup.question)}">${needle}<sup>${index + 1}</sup></mark>${out.slice(end)}`;
+// Keep inline formatting as text ranges so a marker can span or split it without crossing HTML tags.
+function scriptTextRuns(text, offset = 0, tags = []) {
+  const runs = [];
+  let cursor = offset;
+  for (const match of text.matchAll(/`([^`\n]+)`|\*\*([^*\n]+)\*\*/g)) {
+    const start = offset + match.index;
+    if (cursor < start) runs.push({ start: cursor, end: start, tags });
+    const code = match[1] !== undefined;
+    runs.push(...scriptTextRuns(match[1] ?? match[2], start + (code ? 1 : 2), [...tags, code ? "code" : "strong"]));
+    cursor = start + match[0].length;
+  }
+  const end = offset + text.length;
+  if (cursor < end) runs.push({ start: cursor, end, tags });
+  return runs;
+}
+
+function renderScriptText(value, followups = []) {
+  const pending = new Map();
+  followups.forEach(({ trigger, question }, index) => {
+    if (trigger) pending.set(index, { trigger, question });
   });
-  return out;
+  return renderRichText(value, (line) => {
+    const markers = [];
+    for (const [index, { trigger, question }] of pending) {
+      const start = line.indexOf(trigger);
+      const end = start + trigger.length;
+      if (start >= 0 && !markers.some((marker) => start < marker.end && end > marker.start)) {
+        markers.push({ start, end, index, question });
+      }
+    }
+    if (!markers.length) return renderInline(line);
+
+    const runs = scriptTextRuns(line);
+    const renderRange = (start, end) => runs.map((run) => {
+      const from = Math.max(start, run.start);
+      const to = Math.min(end, run.end);
+      if (from >= to) return "";
+      return run.tags.reduceRight((text, tag) => `<${tag}>${text}</${tag}>`, escapeHtml(line.slice(from, to)));
+    }).join("");
+
+    let html = "";
+    let cursor = 0;
+    for (const { start, end, index, question } of markers.sort((a, b) => a.start - b.start)) {
+      const phrase = renderRange(start, end);
+      if (!phrase) continue;
+      html += renderRange(cursor, start);
+      html += `<mark class="break-point" title="可能被追问：${escapeHtml(question)}">${phrase}<sup>${index + 1}</sup></mark>`;
+      pending.delete(index);
+      cursor = end;
+    }
+    return cursor ? html + renderRange(cursor, line.length) : renderInline(line);
+  });
 }
 
 // 主问题通常是面试官最先问的三道；答案按证据契约先讲源码行为、后讲通用原理。
@@ -1726,7 +1760,7 @@ ${portfolio.note ? `<p class="hero-sub">${renderInline(portfolio.note)}</p>` : "
 </section>`;
 }
 
-function renderKnowledgeHtml(knowledgeMap, knowledgeCoverage, drillHref) {
+function renderKnowledgeHtml(knowledgeMap, knowledgeCoverage, hasDrill) {
   const coverage = knowledgeCoverage
     .map(({ label, covered }) => `<span class="kn-cov${covered ? " on" : ""}">${escapeHtml(label)}${covered ? " ✓" : " · 无证据"}</span>`)
     .join("");
@@ -1742,8 +1776,8 @@ function renderKnowledgeHtml(knowledgeMap, knowledgeCoverage, drillHref) {
 ${item.note ? `<p class="kn-note">缺口：${renderInline(item.note)}</p>` : ""}
 ${item.questions.map((entry, index) => `<details class="qa"><summary><span class="q-index">Q${index + 1}</span><span class="q-text">${renderInline(entry.question)}</span></summary><div class="qa-answer">${renderRichText(entry.answer)}${entry.whenUnknown ? `<div class="unknown">不会时：${renderInline(entry.whenUnknown)}</div>` : ""}</div></details>`).join("")}
 ${renderRefsInline(item.refs)}</article>`).join("")}</div>`).join("\n");
-  const drill = drillHref
-    ? `<a class="drill-link" href="${escapeHtml(drillHref)}" data-drill-link>开始练习 →</a>`
+  const drill = hasDrill
+    ? '<a class="drill-link" data-drill-link hidden>开始练习 →</a>'
     : "";
   return `<section class="card" id="knowledge">
 <div class="overview-head"><h2>八股 / 知识地图</h2>${drill}</div>
@@ -1786,8 +1820,36 @@ ${sections || "<p>当前检查范围内没有待补强的缺口。</p>"}
 </section>`;
 }
 
+const drillLinkScript = String.raw`<script>
+(() => {
+  let name;
+  try {
+    name = decodeURIComponent(location.pathname.split("/").pop() || "");
+  } catch {
+    return;
+  }
+  const stem = name.match(/^\d{4}-\d{2}-\d{2}-(.+)\.html$/u)?.[1];
+  if (!stem) return;
+
+  // Slugs are capped at 48 code points and can end in a hyphen when truncated.
+  const validSlug = (slug) => {
+    const length = [...slug].length;
+    const text = length === 48 ? slug.replace(/-$/, "") : slug;
+    return length <= 48 && /^[\p{L}\p{N}]+(?:-[\p{L}\p{N}]+)*$/u.test(text);
+  };
+  const numbered = stem.match(/^(.+)-(?:[2-9]|[1-9][0-9]+)$/u);
+  if (!validSlug(stem) && !(numbered && validSlug(numbered[1]))) return;
+
+  const target = "./" + encodeURIComponent(name.slice(0, -5) + ".drill.html");
+  document.querySelectorAll("[data-drill-link]").forEach((link) => {
+    link.setAttribute("href", target);
+    link.hidden = false;
+  });
+})();
+</script>`;
+
 export function renderReportHtmlV2(report, v2, options = {}) {
-  const { includeExcerpts = false, drillHref = "" } = options;
+  const { includeExcerpts = false, hasDrill = false } = options;
   const citationByTitle = new Map(report.matches.map((match) => [match.title, match.evidence]));
   const matchByTitle = new Map(report.matches.map((match) => [match.title, match]));
 
@@ -1885,10 +1947,10 @@ ${matchDetailHtml(title)}
           .filter(([segment]) => value[segment])
           .map(([segment, label]) => {
             const pace = formatDuration(estimateSpeech(value[segment]).seconds);
-            return `<div class="script-seg"><span class="seg-label">${label}</span><span class="seg-pace">约 ${pace}</span>${markBreaksInHtml(renderRichText(value[segment]), data.followups ?? [])}</div>`;
+            return `<div class="script-seg"><span class="seg-label">${label}</span><span class="seg-pace">约 ${pace}</span>${renderScriptText(value[segment], data.followups)}</div>`;
           })
           .join("")
-        : markBreaksInHtml(renderRichText(value), data.followups ?? []);
+        : renderScriptText(value, data.followups);
       const plain = isSegmentObject(value)
         ? Object.keys(scriptSegmentLabels).filter((segment) => value[segment]).map((segment) => value[segment]).join("\n\n")
         : value;
@@ -2004,7 +2066,7 @@ ${resumeChecks}
   const portfolioSection = v2.portfolio ? renderPortfolioHtml(v2.portfolio, v2.project, v2.roleFit) : "";
   // 知识地图与 drill 属于练面试，决策卡阶段不渲染。
   const knowledgeSection = v2.knowledgeMap?.length && v2.stage !== "card"
-    ? renderKnowledgeHtml(v2.knowledgeMap, v2.knowledgeCoverage, drillHref)
+    ? renderKnowledgeHtml(v2.knowledgeMap, v2.knowledgeCoverage, hasDrill)
     : "";
   const heroMeta = [
     v2.project ? `${escapeHtml(v2.project.name)}${v2.project.kind ? `（${escapeHtml(v2.project.kind)}）` : ""}` : "",
@@ -2049,7 +2111,7 @@ ${tocJd}
 ${deliverables || resumeSection ? '<a href="#deliverables"><span>05</span>求职交付物</a>' : ""}
 ${tocHighlights}
 ${knowledgeSection ? '<a href="#knowledge"><span>06</span>八股 / 知识地图</a>' : ""}
-${drillHref && v2.stage !== "card" ? `<a class="nav-drill" href="${escapeHtml(drillHref)}" data-drill-link>▸ 交互式练习</a>` : ""}
+${hasDrill ? '<a class="nav-drill" data-drill-link hidden>▸ 交互式练习</a>' : ""}
 ${gapSections ? '<a href="#gaps"><span>--</span>待核实事项</a>' : ""}
 ${improvement ? '<a href="#improvement"><span>--</span>补强清单</a>' : ""}
 </nav>
@@ -2129,18 +2191,7 @@ ${reportInteractionScript}
   sync();
 })();
 </script>
-<script>
-// drill 文件与报告同名（只把 .html 换成 .drill.html）。用当前地址推算，
-// 同名报告带 -2 序号时链接也不会指错。
-(() => {
-  const links = document.querySelectorAll("[data-drill-link]");
-  if (!links.length) return;
-  const name = decodeURIComponent((location.pathname.split("/").pop() || ""));
-  if (!/\\.html$/i.test(name)) return;
-  const target = encodeURI(name.replace(/\\.html$/i, ".drill.html"));
-  links.forEach((link) => link.setAttribute("href", target));
-})();
-</script>
+${hasDrill ? drillLinkScript : ""}
 </body>
 </html>
 `;
@@ -2227,7 +2278,7 @@ export function renderReportHtmlBrief(report, v2) {
   const blocks = v2.decision.highlights.map((title, index) => {
     const match = matchByTitle.get(title);
     const data = v2.deliverablesByTitle.get(title);
-    const citation = match?.evidence?.[0];
+    const evidence = formatBriefEvidence(match?.evidence);
     const questions = data?.questions ?? [];
     // 主问题与完整版同口径：面试官最先问的三道，答案先源码行为、后通用原理，答不上来时给兜底。
     const mainQuestions = questions.length
@@ -2246,7 +2297,7 @@ export function renderReportHtmlBrief(report, v2) {
     return `<li class="hl">
 <h3><span>${index + 1}</span>${escapeHtml(title)}</h3>
 ${data?.pitch ? `<p class="pitch">${renderInline(data.pitch)}</p>` : ""}
-${citation ? `<p class="src">证据 ${escapeHtml(citation.path)}:${citation.startLine}</p>` : ""}
+${evidence ? `<p class="src">证据：${escapeHtml(evidence)}</p>` : ""}
 ${mainQuestions}
 ${followupList}
 </li>`;

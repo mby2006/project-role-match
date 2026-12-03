@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import test from "node:test";
 import {
   assertGolden,
@@ -31,3 +31,24 @@ for (const example of goldenExamples) {
     );
   });
 }
+
+test("v2 report HTML has the same bytes on different report dates", async (t) => {
+  const example = goldenExamples.find(({ name }) => name === "booking-interviewpack");
+  const renders = [];
+  for (const date of ["2026-12-03T12:00:00Z", "2026-12-04T12:00:00Z"]) {
+    const clock = `globalThis.Date = class extends Date {
+      constructor(...args) { super(...(args.length ? args : [${JSON.stringify(date)}])); }
+      static now() { return Date.parse(${JSON.stringify(date)}); }
+    };`;
+    const rendered = await renderExampleWorkspace(example, {
+      nodeArgs: ["--import", `data:text/javascript,${encodeURIComponent(clock)}`],
+    });
+    t.after(rendered.cleanup);
+    renders.push(rendered);
+  }
+  const [first, second] = renders;
+  assert.notEqual(basename(first.written.htmlPath), basename(second.written.htmlPath));
+  assert.notEqual(basename(first.written.drillPath), basename(second.written.drillPath));
+  assertGolden(second.html, first.html, "v2 HTML across dates");
+  assert.deepEqual(second.receipt, first.receipt);
+});

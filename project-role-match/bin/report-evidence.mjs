@@ -9,6 +9,28 @@ export function evidenceId(citation) {
   return `${citation.path}:${citation.startLine}`;
 }
 
+export const evidenceLayerLabels = {
+  entry: "入口",
+  implementation: "实现",
+  integration: "接入",
+  runtime: "运行",
+};
+
+const briefLayerPriority = { implementation: 0, integration: 1, runtime: 2, entry: 3 };
+
+export function formatBriefEvidence(evidence = []) {
+  const ranked = [...evidence].sort(
+    (a, b) => (briefLayerPriority[a.layer] ?? 9) - (briefLayerPriority[b.layer] ?? 9),
+  );
+  const sources = new Map();
+  for (const citation of ranked) {
+    if (sources.has(citation.path)) continue;
+    sources.set(citation.path, `${evidenceId(citation)}（${evidenceLayerLabels[citation.layer] ?? "证据"}）`);
+    if (sources.size === 2) break;
+  }
+  return [...sources.values()].join(" · ");
+}
+
 export function buildEvidenceIndex(matches) {
   const index = new Map();
   for (const { title, evidence } of matches) {

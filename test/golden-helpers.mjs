@@ -18,7 +18,7 @@ export const goldenExamples = [
   { name: "booking-interviewpack", project: "booking", input: "booking-interviewpack-report.json" },
 ];
 
-export async function renderExampleWorkspace(example) {
+export async function renderExampleWorkspace(example, { nodeArgs = [] } = {}) {
   const exampleDir = fileURLToPath(
     new URL(`../examples/${example.project}/`, import.meta.url),
   );
@@ -34,6 +34,7 @@ export async function renderExampleWorkspace(example) {
   });
   try {
     const { stdout } = await run(process.execPath, [
+      ...nodeArgs,
       cli,
       "write",
       "--root",

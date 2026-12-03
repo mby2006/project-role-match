@@ -725,6 +725,7 @@ h1 {
 }
 .drill-link:hover { background: var(--accent-soft); }
 .sidebar nav a.nav-drill { color: var(--accent); }
+[data-drill-link][hidden] { display: none; }
 @media (min-width: 1180px) {
   .decision-grid { grid-template-columns: 1fr 1fr; gap: 20px 32px; }
   .decision-grid > div:last-child { grid-column: 1 / -1; }
@@ -799,7 +800,7 @@ button.report-action { cursor: pointer; }
 <a href="#deliverables"><span>05</span>求职交付物</a>
 <a href="#deliverable-1"><span>亮点</span>防止重复预约</a>
 <a href="#knowledge"><span>06</span>八股 / 知识地图</a>
-<a class="nav-drill" href="2026-12-03-Java-后端工程师.drill.html" data-drill-link>▸ 交互式练习</a>
+<a class="nav-drill" data-drill-link hidden>▸ 交互式练习</a>
 <a href="#gaps"><span>--</span>待核实事项</a>
 <a href="#improvement"><span>--</span>补强清单</a>
 </nav>
@@ -971,7 +972,7 @@ button.report-action { cursor: pointer; }
 <li><a href="../schema.sql"><code>schema.sql</code></a><span class="lines">第 5 行</span><span class="layer">实现</span></li></ul>
 </article>
 <section class="card" id="knowledge">
-<div class="overview-head"><h2>八股 / 知识地图</h2><a class="drill-link" href="2026-12-03-Java-后端工程师.drill.html" data-drill-link>开始练习 →</a></div>
+<div class="overview-head"><h2>八股 / 知识地图</h2><a class="drill-link" data-drill-link hidden>开始练习 →</a></div>
 <p class="hero-sub">标「已证实 / 部分证实」的按本项目源码讲；标「未证实」的是通用八股，只讲原理，不要往项目上靠。</p>
 <div class="kn-coverage"><span class="kn-cov on">索引 ✓</span><span class="kn-cov on">事务隔离 ✓</span><span class="kn-cov on">锁 ✓</span><span class="kn-cov on">缓存 ✓</span><span class="kn-cov on">MQ ✓</span></div>
 <h3 class="kn-group">索引</h3>
@@ -1138,15 +1139,30 @@ button.report-action { cursor: pointer; }
 })();
 </script>
 <script>
-// drill 文件与报告同名（只把 .html 换成 .drill.html）。用当前地址推算，
-// 同名报告带 -2 序号时链接也不会指错。
 (() => {
-  const links = document.querySelectorAll("[data-drill-link]");
-  if (!links.length) return;
-  const name = decodeURIComponent((location.pathname.split("/").pop() || ""));
-  if (!/\.html$/i.test(name)) return;
-  const target = encodeURI(name.replace(/\.html$/i, ".drill.html"));
-  links.forEach((link) => link.setAttribute("href", target));
+  let name;
+  try {
+    name = decodeURIComponent(location.pathname.split("/").pop() || "");
+  } catch {
+    return;
+  }
+  const stem = name.match(/^\d{4}-\d{2}-\d{2}-(.+)\.html$/u)?.[1];
+  if (!stem) return;
+
+  // Slugs are capped at 48 code points and can end in a hyphen when truncated.
+  const validSlug = (slug) => {
+    const length = [...slug].length;
+    const text = length === 48 ? slug.replace(/-$/, "") : slug;
+    return length <= 48 && /^[\p{L}\p{N}]+(?:-[\p{L}\p{N}]+)*$/u.test(text);
+  };
+  const numbered = stem.match(/^(.+)-(?:[2-9]|[1-9][0-9]+)$/u);
+  if (!validSlug(stem) && !(numbered && validSlug(numbered[1]))) return;
+
+  const target = "./" + encodeURIComponent(name.slice(0, -5) + ".drill.html");
+  document.querySelectorAll("[data-drill-link]").forEach((link) => {
+    link.setAttribute("href", target);
+    link.hidden = false;
+  });
 })();
 </script>
 </body>

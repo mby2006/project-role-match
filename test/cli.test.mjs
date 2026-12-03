@@ -7,6 +7,7 @@ import { basename, dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import test from "node:test";
+import { runInNewContext } from "node:vm";
 
 const run = promisify(execFile);
 const skill = fileURLToPath(new URL("../project-role-match/", import.meta.url));
@@ -717,6 +718,8 @@ test("write --stage brief emits a one-page quick reference", async (t) => {
 
   const html = await readFile(written.htmlPath, "utf8");
   assert.match(html, /class="hl"/);
+  const markdownEvidence = md.match(/^证据：(.+)$/m)?.[0];
+  assert.equal(html.match(/<p class="src">([^<]+)<\/p>/)?.[1], markdownEvidence);
   assert.match(html, /<p class="pm-label">主问题<\/p>/);
   assert.match(html, /为什么不先查有没有预约，再决定要不要插入/);
   assert.match(html, /不会时：这份样例里我只读到建表定义/);
@@ -918,6 +921,51 @@ test("schemaVersion 2 accepts an empty highlight list and skips the deliverables
   assert.match(html, /暂无证据充分的主打亮点/);
   assert.doesNotMatch(html, /求职交付物/);
   assert.doesNotMatch(html, /highlight-list"><\/ul>/);
+});
+
+test("a full report without practice questions has no drill links or artifacts", async (t) => {
+  const folder = await workspace(t);
+  const root = join(folder, "project");
+  await copyV2Project(root);
+  const manifest = await draftV2(folder, (report) => {
+    report.decision.highlights = [];
+    for (const topic of report.knowledgeMap) delete topic.questions;
+  });
+  const written = JSON.parse((await invoke("write", root, manifest, cli, ["--quality", "strict"])).stdout);
+  assert.equal(written.drillPath, undefined);
+  assert.equal(JSON.parse(await readFile(written.receiptPath, "utf8")).artifacts.drill, undefined);
+  const html = await readFile(written.htmlPath, "utf8");
+  assert.match(html, /id="knowledge"/);
+  assert.doesNotMatch(html, /<a[^>]+data-drill-link/);
+  const md = await readFile(written.path, "utf8");
+  assert.doesNotMatch(md, /交互式练习页/);
+});
+
+test("HTML script break markers wrap source text and preserve inline formatting", async (t) => {
+  const folder = await workspace(t);
+  const root = join(folder, "project");
+  await copyV2Project(root);
+  const manifest = await draftV2(folder, (report) => {
+    const match = report.matches[0];
+    match.scripts["1min"] = "**加粗正文**后讲 strong，再讲 title 和 `A & B`。";
+    match.followups[0].trigger = "strong";
+    match.followups[0].question = '包含 title 和 "引号" 的问题？';
+    match.followups[1].trigger = "title";
+    match.followups[2].trigger = "和 `A & B`";
+    match.followups[3].trigger = "粗正";
+  });
+  const written = JSON.parse((await invoke("write", root, manifest, cli, ["--quality", "strict"])).stdout);
+  const html = await readFile(written.htmlPath, "utf8");
+  const script = html.match(/<details class="script-block">[\s\S]*?<\/details>/)?.[0];
+  assert.ok(script);
+  assert.deepEqual(
+    [...script.matchAll(/<mark class="break-point" title="[^"]*">(.*?)<sup>(\d+)<\/sup><\/mark>/g)]
+      .map(([, phrase, number]) => [phrase, number]),
+    [["<strong>粗正</strong>", "4"], ["strong", "1"], ["title", "2"], ["和 <code>A &amp; B</code>", "3"]],
+  );
+  assert.match(script, /title="可能被追问：包含 title 和 &quot;引号&quot; 的问题？">strong/);
+  assert.match(script, /<strong>加<\/strong><mark/);
+  assert.match(script, /<\/mark><strong>文<\/strong>后讲/);
 });
 
 test("schemaVersion 2 produces the four-section interview pack", async (t) => {
@@ -1473,13 +1521,48 @@ test("schemaVersion 2 writes a drill page and verify checks it", async (t) => {
 
   // 报告与 drill 互相能找到：markdown 给出文件名，html 带练习入口。
   const md = await readFile(written.path, "utf8");
-  assert.match(md, /-drill\.html/);
+  assert.match(md, /`\.drill\.html`/);
   const html = await readFile(written.htmlPath, "utf8");
-  assert.match(html, /data-drill-link/);
+  assert.equal([...html.matchAll(/<a class="(?:nav-drill|drill-link)" data-drill-link hidden>/g)].length, 2);
   assert.match(html, /id="role-fit"/);
   assert.match(html, /id="targets"/);
   assert.match(html, /id="portfolio"/);
   assert.match(html, /id="knowledge"/);
+});
+
+test("HTML drill links only resolve generated same-directory filenames", async (t) => {
+  const folder = await workspace(t);
+  const root = join(folder, "project");
+  await copyV2Project(root);
+  await invoke("write", root, v2Input);
+  const written = JSON.parse((await invoke("write", root, v2Input)).stdout);
+  const html = await readFile(written.htmlPath, "utf8");
+  const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)]
+    .map(([, body]) => body).find((body) => body.includes('"[data-drill-link]"'));
+  assert.ok(script);
+  const openAt = (pathname) => {
+    const links = Array.from({ length: 2 }, () => ({
+      hidden: true,
+      setAttribute(name, value) { this[name] = value; },
+    }));
+    runInNewContext(script, { location: { pathname }, document: { querySelectorAll: () => links } });
+    return links;
+  };
+  const actual = encodeURIComponent(basename(written.htmlPath));
+  for (const link of openAt(`/reports/${actual}`)) {
+    assert.equal(link.hidden, false);
+    assert.equal(link.href, `./${encodeURIComponent(basename(written.drillPath))}`);
+  }
+  const truncated = `2026-12-03-${"甲".repeat(47)}--10`;
+  assert.equal(openAt(`/reports/${encodeURIComponent(truncated)}.html`)[0].href,
+    `./${encodeURIComponent(truncated)}.drill.html`);
+  for (const name of ["generic.html", "2026-12-03-name%23part.html", "2026-12-03-name%3Fpart.html",
+    "2026-12-03-name%2Ffile.html", "2026-12-03-name%5Cfile.html", "2026-12-03-%E0%A4%A.html"]) {
+    for (const link of openAt(`/reports/${name}`)) {
+      assert.equal(link.hidden, true);
+      assert.equal(link.href, undefined);
+    }
+  }
 });
 
 test("write --stage card skips the drill page", async (t) => {
