@@ -7,7 +7,9 @@ import test from "node:test";
 import { promisify } from "node:util";
 
 const run = promisify(execFile);
-const changelogs = ["CHANGELOG.md", "docs/CHANGELOG.md"];
+const versionPath = "project-role-match/bin/version.mjs";
+const skillPath = "project-role-match/SKILL.md";
+const changelogPath = "docs/CHANGELOG.md";
 
 async function releaseFixture(t, { changelog = true, failTests = true } = {}) {
   const parent = await realpath(tmpdir());
@@ -20,11 +22,11 @@ async function releaseFixture(t, { changelog = true, failTests = true } = {}) {
   });
   const originals = {
     "package.json": Buffer.from('{ "name": "release-fixture", "version": "1.2.3", "scripts": { "test": "node fixture-check.cjs" } }\r\n'),
-    "project-role-match/bin/version.mjs": Buffer.from('export const fallbackToolVersion = "1.2.3";\r\n'),
-    "project-role-match/SKILL.md": Buffer.from("---\r\nname: release-fixture\r\nversion: 1.2.3\r\n---\r\n"),
-    ...(changelog ? Object.fromEntries(changelogs.map((path) => [path,
-      Buffer.concat([Buffer.from("# Changelog\r\n\r\n## [1.2.3]\r\n"), Buffer.from([0xff, 10])]),
-    ])) : {}),
+    [versionPath]: Buffer.from('export const fallbackToolVersion = "1.2.3";\r\n'),
+    [skillPath]: Buffer.from("---\r\nname: release-fixture\r\nversion: 1.2.3\r\n---\r\n"),
+    ...(changelog ? {
+      [changelogPath]: Buffer.concat([Buffer.from("# Changelog\r\n\r\n## [1.2.3]\r\n"), Buffer.from([0xff, 10])]),
+    } : {}),
   };
   for (const [path, bytes] of Object.entries(originals)) {
     const target = join(root, path);
@@ -44,8 +46,9 @@ async function releaseFixture(t, { changelog = true, failTests = true } = {}) {
   const release = (fault = "") => {
     const preload = `import fs from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
-import { basename } from 'node:path';
+import { relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+const releasePath = (url) => relative(process.cwd(), fileURLToPath(url)).split(sep).join('/');
 ${fault}
 syncBuiltinESMExports();`;
     return run(process.execPath, ["--import", `data:text/javascript,${encodeURIComponent(preload)}`, script, "patch"], { cwd: root });
@@ -64,7 +67,8 @@ test("release preparation updates the four planned files when tests succeed", as
   const fixture = await releaseFixture(t, { failTests: false });
   const { stdout } = await fixture.release();
   assert.match(stdout, /Prepared v1\.2\.4/);
-  assert.deepEqual((await fixture.changed()).map((path) => basename(path)), ["package.json", "version.mjs", "SKILL.md", "CHANGELOG.md"]);
+  assert.deepEqual(await fixture.changed(), ["package.json", versionPath, skillPath, changelogPath]);
+  await assert.rejects(readFile(join(fixture.root, "CHANGELOG.md")), { code: "ENOENT" });
 });
 
 test("a failed test restores original bytes and removes a newly created changelog", async (t) => {
@@ -76,7 +80,7 @@ test("a failed test restores original bytes and removes a newly created changelo
     return true;
   });
   assert.deepEqual(await fixture.changed(), []);
-  for (const changelog of changelogs) {
+  for (const changelog of ["CHANGELOG.md", changelogPath]) {
     await assert.rejects(readFile(join(fixture.root, changelog)), { code: "ENOENT" });
   }
 });
@@ -87,12 +91,12 @@ test("a partial write restores the attempted files and leaves later files untouc
 const write = fs.writeFile;
 const touched = new Set();
 fs.writeFile = async (url, data, ...args) => {
-  const path = fileURLToPath(url);
+  const path = releasePath(url);
   if (Buffer.isBuffer(data)) {
     if (!touched.has(path)) throw new Error('unexpected recovery of an untouched file');
   } else {
     touched.add(path);
-    if (basename(path) === 'version.mjs') {
+    if (path === ${JSON.stringify(versionPath)}) {
       await write(url, 'partial');
       throw new Error('injected partial write');
     }
@@ -106,13 +110,13 @@ fs.writeFile = async (url, data, ...args) => {
   assert.deepEqual(await fixture.changed(), []);
 });
 
-for (const failures of [["CHANGELOG.md"], ["SKILL.md"], ["version.mjs"], ["package.json"], ["CHANGELOG.md", "package.json"]]) {
+for (const failures of [[changelogPath], [skillPath], [versionPath], ["package.json"], [changelogPath, "package.json"]]) {
   test(`release reports the original error and continues after a rollback failure in ${failures.join(" and ")}`, async (t) => {
     const fixture = await releaseFixture(t);
     await assert.rejects(fixture.release(`
 const write = fs.writeFile;
 fs.writeFile = async (url, data, ...args) => {
-  const path = basename(fileURLToPath(url));
+  const path = releasePath(url);
   if (Buffer.isBuffer(data) && ${JSON.stringify(failures)}.includes(path)) {
     throw new Error('injected restore failure for ' + path);
   }
@@ -121,10 +125,10 @@ fs.writeFile = async (url, data, ...args) => {
       assert.match(error.stderr, /fixture test failed/);
       assert.match(error.stderr, /Command failed: npm test\r?\nRollback failed for:/);
       for (const path of failures) {
-        assert.ok(error.stderr.includes(`${path}: injected restore failure for ${path}`));
+        assert.ok(error.stderr.includes(`${join(fixture.root, path)}: injected restore failure for ${path}`));
       }
       return true;
     });
-    assert.deepEqual((await fixture.changed()).map((path) => basename(path)).sort(), [...failures].sort());
+    assert.deepEqual((await fixture.changed()).sort(), [...failures].sort());
   });
 }

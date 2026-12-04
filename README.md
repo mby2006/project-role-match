@@ -253,13 +253,13 @@ npm run release:prepare -- patch   # 或 minor / major / 0.5.0
 脚本会检查工作区是否干净，然后：
 
 - 同步更新 `package.json`、`project-role-match/bin/version.mjs` 和内层 `project-role-match/SKILL.md` 的 frontmatter `version`
-- 在 `CHANGELOG.md` 顶部插入一条带日期的版本条目
+- 在 [`docs/CHANGELOG.md`](docs/CHANGELOG.md) 顶部插入一条带日期的版本条目
 - 运行完整测试。写入或测试失败时逐个恢复本次触及的文件，并报告原始错误及未恢复的路径。
 
 脚本不会自动提交、打 tag 或推送。检查 CHANGELOG 后，按脚本输出的命令提交、打 tag 并推送：
 
 ```sh
-git add package.json project-role-match/bin/version.mjs project-role-match/SKILL.md CHANGELOG.md
+git add package.json project-role-match/bin/version.mjs project-role-match/SKILL.md docs/CHANGELOG.md
 git commit -m "chore: release v0.5.0"
 git tag v0.5.0
 git push && git push --tags
@@ -267,14 +267,16 @@ git push && git push --tags
 
 ## 仓库结构
 
+版本记录和审查材料见[项目文档](docs/README.md)。
+
 ```text
 project-role-match/
-├── CHANGELOG.md
 ├── LICENSE                      # MIT
 ├── README.md
 ├── SKILL.md                     # 指向可安装的 Skill
 ├── llms.txt
 ├── package.json
+├── docs/                        # 版本变更日志与审查材料
 ├── project-role-match/          # 可独立安装的 Skill 目录
 │   ├── LICENSE                  # MIT，随 Skill 一起分发
 │   ├── SKILL.md

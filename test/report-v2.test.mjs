@@ -474,6 +474,7 @@ test("v2 requires a metric for full-width, Chinese and mixed-case quantitative c
   for (const phrase of [
     "重复率下降３０％", "重复率降低三成", "每秒三百次", "达到 Qps 1200", "延迟降到三秒",
     "错误率降到百分之三", "请求数增加三个", "每秒增加三个请求", "失败次数从三次降到一次", "平均延迟由三秒降到一秒",
+    "构建时间缩短到三秒", "故障恢复时间缩短到 2 分钟", "全量同步时间降至一小时",
   ]) {
     const input = structuredClone(example);
     const match = input.matches[0];
@@ -482,6 +483,12 @@ test("v2 requires a metric for full-width, Chinese and mixed-case quantitative c
     match.scriptRefs["1min"].push("metric-1");
     assert.doesNotThrow(() => validateV2Input(input, report));
   }
+});
+
+test("v2 rejects a measured duration in a source bullet", () => {
+  const input = structuredClone(example);
+  input.matches[0].resumeBullets[0].text = "构建时间缩短到三秒。";
+  assert.throws(() => validateV2Input(input, report), /resumeBullets\[0\]\.text contains a quantified claim/);
 });
 
 test("v2 accepts structural counts in a source bullet and a script without a metric", () => {

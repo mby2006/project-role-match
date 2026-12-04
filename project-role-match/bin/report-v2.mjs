@@ -47,12 +47,16 @@ const bulletResponsibility = new RegExp(String.raw`(?:^|[。；;\n])${contributi
 const numberTokens = /[0-9]+(?:[.,][0-9]+)*|[零〇一二两兩三四五六七八九十百千万萬亿億]+(?:点[零〇一二三四五六七八九]+)?/gu;
 const countUnits = /\s*[条次行人台万千]/y;
 const magnitudeUnits = /\s*(?:%|成(?!功|本|为|败|长|绩|果|员|效|不变)|倍|毫秒|(?:qps|tps|rps|ms|[kmg]b|k)(?![a-z]))/iy;
-const measuredUnits = /\s*(?:条|次|行|人|台|个|(?:秒|分钟|小时)(?!\s*(?:讲稿|自我介绍|回答|口述|演练)))/y;
+const measuredCountUnits = /\s*[条次行人台个]/y;
+const durationUnits = /\s*(?:秒|分钟|小时)(?!\s*(?:讲稿|自我介绍|回答|口述|演练))/y;
 const rateSuffix = /\s*(?:[条次行人台个]\s*)?\/\s*(?:日|天|小时|分钟|秒|[sdh]\b)/iy;
 const ratePrefix = /(?:\b(?:qps|tps|rps)|百分之)$/i;
-// Change verbs also describe implementation details, so require a metric subject or an explicit rate.
+// 结构计数需要指标主语或速率，带单位的耗时变化可以独立识别。
 const measurementSubject = /耗时|延迟|用时|响应时间|执行时间|吞吐量|请求(?:数|量|次数)|重复预约(?:数|次数|率)|错误(?:数|次数|率)|失败(?:数|次数|率)|并发(?:数|量|人数|连接数)|内存占用|数据量/;
-const measurementPrefix = new RegExp(String.raw`(?:每秒|每分钟|每小时|每天|每日|${measurementSubject.source})\s*(?:增加|提升|提高|增长|缩短|降低|下降|减少|降|达|增|从|由)?(?:了|至|到|为)?$`);
+const measurementChange = "增加|提升|提高|增长|缩短|降低|下降|减少|降|达|增";
+const measurementEnding = "(?:了|至|到|为)?$";
+const measurementPrefix = new RegExp(String.raw`(?:每秒|每分钟|每小时|每天|每日|${measurementSubject.source})\s*(?:${measurementChange}|从|由)?${measurementEnding}`);
+const durationChangePrefix = new RegExp(String.raw`(?:${measurementChange})\s*${measurementEnding}`);
 
 function hasQuantifiedClaim(text) {
   const normalized = text.normalize("NFKC");
@@ -74,8 +78,11 @@ function hasQuantifiedClaim(text) {
     }
     const prefix = normalized.slice(Math.max(0, preceding - 16), preceding);
     if (ratePrefix.test(prefix)) return true;
-    measuredUnits.lastIndex = end;
-    if (measurementPrefix.test(prefix) && measuredUnits.test(normalized)) return true;
+    const hasMeasurementPrefix = measurementPrefix.test(prefix);
+    measuredCountUnits.lastIndex = end;
+    if (hasMeasurementPrefix && measuredCountUnits.test(normalized)) return true;
+    durationUnits.lastIndex = end;
+    if ((hasMeasurementPrefix || durationChangePrefix.test(prefix)) && durationUnits.test(normalized)) return true;
   }
   return false;
 }

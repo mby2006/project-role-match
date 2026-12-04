@@ -50,7 +50,7 @@ node project-role-match/bin/project-role-match.mjs baseline --role java-backend 
 
 ### 外层仓库 vs 内层 Skill
 
-- 仓库根目录：README、CHANGELOG、LICENSE、`llms.txt`、测试、示例、脚本、`package.json`
+- 仓库根目录：README、LICENSE、`llms.txt`、`docs/`（变更日志与审查材料）、测试、示例、脚本、`package.json`
 - `project-role-match/`：真正被安装的 Skill，只包含 `SKILL.md`、`LICENSE`、`bin/`、`references/`
 - 安装器只复制内层目录，因此 **内层代码不能依赖仓库根目录的文件**。`resolveToolVersion()` 仅在 `../../package.json` 的 `name` 为 `project-role-match` 且 `version` 为字符串时采用其版本，其余情况使用 `bin/version.mjs` 的内置版本。
 - 仓库根 `package.json` 与 `bin/version.mjs` 的版本必须一致，`test/metadata.test.mjs` 会检查；`package.json` 的 license 也必须与 `LICENSE` 一致。
@@ -135,7 +135,7 @@ node project-role-match/bin/project-role-match.mjs baseline --role java-backend 
 
 - 日常改动：`npm test` → commit → push；不要手动改版本号或许可证。
 - 发版回滚按原始字节恢复本次尝试写入的文件。单个文件恢复失败时仍会处理剩余文件，最后汇报原始错误与所有恢复失败的路径。
-- 发版：`npm run release:prepare -- <patch|minor|major|x.y.z>` 会检查工作区是否干净，同步 `package.json`、`project-role-match/bin/version.mjs` 与 `project-role-match/SKILL.md` 的版本，在 `CHANGELOG.md` 插入条目并运行完整测试。失败时脚本会尝试恢复这四个文件。提交、打 tag 和推送按脚本输出的命令执行。
+- 发版：`npm run release:prepare -- <patch|minor|major|x.y.z>` 会检查工作区是否干净，同步 `package.json`、`project-role-match/bin/version.mjs` 与 `project-role-match/SKILL.md` 的版本，在 `docs/CHANGELOG.md` 插入条目并运行完整测试。失败时脚本会尝试恢复这四个文件。提交、打 tag 和推送按脚本输出的命令执行。
 - 远程安装验证：
   `npx skills add https://github.com/mby2006/project-role-match/tree/main/project-role-match --skill project-role-match --copy`
 - Skill 运行要求 Node 20+；`skills` 安装器要求 Node 22.20+。

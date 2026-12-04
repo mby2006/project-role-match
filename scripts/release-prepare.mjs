@@ -6,7 +6,7 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 const packageUrl = new URL("../package.json", import.meta.url);
 const versionUrl = new URL("../project-role-match/bin/version.mjs", import.meta.url);
 const skillUrl = new URL("../project-role-match/SKILL.md", import.meta.url);
-const changelogPath = "CHANGELOG.md";
+const changelogPath = "docs/CHANGELOG.md";
 const changelogUrl = new URL(`../${changelogPath}`, import.meta.url);
 
 function parseVersion(value) {
