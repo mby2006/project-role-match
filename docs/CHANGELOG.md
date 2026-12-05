@@ -48,6 +48,24 @@ All notable changes to this project are documented in this file.
 - Drill-down is expanded once per match: later requirements that cite the same evidence say "详见 JD-01" instead of repeating the whole analysis. Matches not cited by any requirement get a fallback section so their interview notes cannot disappear.
 - `questions[].whenUnknown` is accepted and rendered as "不会时怎么答", matching the follow-up tree; answers carry a note that general principles are not project evidence.
 
+## [0.6.0]
+
+### Added
+
+- `schemaVersion: "3"` 与 `--stage study` 生成项目学习包，包含判档、项目档案、亮点、阅读路线、练习、知识地图、学习计划和岗位适配。
+- 新增源码符号校验、掌握层级、`learnability` / `study-depth` / `knowledge` 门禁，以及一个能在 strict 下通过的预约示例和三份 golden。
+- 独立 HTML 支持按报告保存阅读和练习勾选状态。学习包回执记录档次与学习摘要，`list` 展示档次和阅读站点数。
+
+### Changed
+
+- 首次分析以 `study` 为第一交付，确认亮点后再按岗位生成 `full`。v3 默认 `study`，`full` 要求输入完整学习块。
+- 学习包按项目命名，完整版按岗位命名。v3 知识地图使用自由 track。
+
+### Compatibility
+
+- v1 九件冻结产物与 v2 三件 golden 保持原有字节。旧回执继续支持 `verify` 与原有的对比规则。
+- `card`、`brief`、`improve` 的阶段渲染继续走原有路径。CLI 继续支持 Node.js 20+，运行时零 npm 依赖。
+
 ## [0.5.0] - 2026-11-20
 
 ### Added

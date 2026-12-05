@@ -1,8 +1,8 @@
 # Project Role Match
 
-把手上的项目源码对照目标岗位或招聘 JD，产出一份可直接用于投递和技术面试的**证据化作战包**：30 秒决策卡、岗位要求逐条对照、可复制的简历 bullet、1/3/5 分钟讲稿与追问树，以及按项目证据生成的**八股/知识地图**和**交互式练习页**。还能反过来回答「这个项目适合投什么岗」、横向对比多个 JD 与多个项目、比较两次报告的进步。每条说法附源码引用，未被证实的个人贡献、量化成绩与运行效果只列为待核实，不代写。
+**项目学习包 + 岗位作战包**。刚克隆项目时，先用项目档案、可讲深度、源码阅读路线、动手练习和学习计划建立理解；确认亮点后，再按岗位补逐条要求对照、可复制的简历条目、1/3/5 分钟讲稿与追问树。项目结论附可定位的源码证据，个人贡献、量化成绩与运行效果按真实记录填写。
 
-输入 JSON 顶层 `schemaVersion` 控制报告形态：`"2"`（推荐）生成上述作战包；缺省或 `"1"` 生成旧版「岗位匹配总览 → 知识点详解 → 待核实」源码报告，仅为兼容历史输入保留。只有岗位名称、没有 JD 时也能用：技能会生成一份标注为「AI 生成的通用岗位画像」的基准逐条对照，并提示补充真实 JD 复核。
+输入 `schemaVersion: "3"` 默认生成项目学习包，显式指定 `--stage full` 生成含投递材料的完整版。`"2"` 继续生成证据化作战包，`"1"` 或缺省值保留旧版源码报告。只有岗位名称时可使用标注为 AI 生成的通用岗位画像。
 
 ## 先看一份真实项目报告
 
@@ -14,9 +14,9 @@
 
 安装 Skill 后，在智能体中打开**想分析的项目**，发送下面这条指令。
 
-> 用 project-role-match 分析当前项目。我想投后端开发岗，请根据源码找出最适合在面试里讲的亮点，把报告保存到项目里。
+> 用 project-role-match 分析当前项目。我想投后端开发岗，请先用源码做一份项目学习包，说明该读哪些代码、做哪些练习，以及最适合在面试里讲的亮点。
 
-有 JD 时直接贴原文。Claude Code 也可以用 `/project-role-match`，Codex 可以用 `$project-role-match`。报告默认保存到目标项目的 `.project-role-match/YYYY-MM-DD-岗位.md`、同名 `.html`、`.receipt.json` 门禁回执，完整版有可练问题时还会生成同名的 `.drill.html` 练习页；同日同岗位重复分析时所有产物追加同一序号。HTML 是可直接打开的独立文件，不依赖网络，支持浅色/深色主题和折叠问答。报告里的相对源码链接可以随项目一起移动。
+有 JD 时直接贴原文。Claude Code 也可以用 `/project-role-match`，Codex 可以用 `$project-role-match`。学习包保存为目标项目下的 `.project-role-match/YYYY-MM-DD-项目名-学习包.md`、同名 `.html` 和 `.receipt.json` 门禁回执，完整版有可练问题时还会生成同名的 `.drill.html` 练习页；同日同岗位重复分析时所有产物追加同一序号。HTML 是可直接打开的独立文件，不依赖网络，支持浅色/深色主题和折叠问答。报告里的相对源码链接可以随项目一起移动。
 
 ### 直接读取 Skill
 
@@ -45,13 +45,13 @@ Skill 本身要求 Node.js 20+；`skills` 安装器当前要求 Node.js 22.20+�
 从此仓库根目录执行。示例输入对应一个预约模块，可看到重复预约如何通过数据库约束处理。
 
 ```sh
-node project-role-match/bin/project-role-match.mjs write --root examples/booking --input examples/booking-report.json --quality strict
+node project-role-match/bin/project-role-match.mjs write --root examples/booking --input examples/booking-study-report.json --stage study --quality strict
 npm test
 ```
 
 运行后用浏览器打开 `examples/booking/.project-role-match/` 下生成的 `.html`，可以看到带目录、深浅色主题和折叠问答的报告；同目录的 `.receipt.json` 记录本次门禁结果和两个报告文件的 SHA-256。
 
-`write` 支持分两步交付。加 `--stage card` 只生成决策卡版：决策卡、岗位逐条对照和待核实，**不下钻**（项目做法、分析、面试讲法、主问题都不渲染，一屏能看完），也**不要求**讲稿、简历 bullet 与追问树，文件名带 `-card` 后缀，门禁为五道（少 `deliverables`）。确认方向和亮点之后，用默认的 `--stage full` 补完整交付物；两份产物并存，可以直接对比。首次分析大项目时，这一步能省掉「为了出全套而反复修讲稿字段」的时间。
+首次生成 `study`，确认亮点后复制 v3 输入并补投递字段，再显式运行 `--stage full`。完整版按岗位命名。仅在用户明确要快速判断时选 `--stage card`，随卡片给出下一步学习包。
 
 `--stage brief` 另出一页**面试速查卡**：项目名/角色/技术栈一行（取自 `project`）、行动建议、每个亮点一句话与最多两条来自不同文件的证据（Markdown 和 HTML 均按实现、接入、运行、入口的顺序选取）、该亮点的主问题与答法（含「不会时怎么答」）、最多两条可能被追问的问题、整体「答不上来时」的说法、**不要主动展开**（`avoid`）与**被问到要如实说明**（`gaps`）分列、通用画像时的岗位基准警示。主问题与完整版同口径，不因为「速查」就只留问题不留答案。文件名带 `-brief` 后缀，单栏大字号、可打印，完整版 20KB 在候场时翻不动，这一页才是临场会看的。`brief` 也能基于决策卡级数据生成（没有追问时不显示追问清单，主问题照常输出；没填 `project` 时不硬凑项目信息）。
 
@@ -67,7 +67,7 @@ node project-role-match/bin/project-role-match.mjs write --root examples/booking
 
 完整版报告多出两件事，都可以单独用：
 
-**练面试**：`knowledgeMap` 按索引、事务隔离、锁、缓存、MQ 五类整理「八股/知识地图」，每个主题都标清本项目是已证实、部分证实还是只有通用原理——没做过缓存就写「未证实」，页面上也只让你讲原理，不许往项目上靠。填写的问题会进入 `.drill.html`：题目默认遮住答案，自己讲一遍再点开对照，然后自评「会 / 模糊 / 不会」，进度存在浏览器本地，下次打开只练没过的；支持按状态和题型筛选、一键重置。追问树支持 2–3 层（`parentFollowup`），报告按父子顺序缩进并标 `L2`/`L3`；每档讲稿标题会显示**预计时长与字数**（中文按 240 字/分钟），超目标 20% 会提示。
+**练面试**。v3 的知识地图按项目主题方向组织，v2 使用索引、事务隔离、锁、缓存、MQ 五类，每个主题都标清本项目是已证实、部分证实还是只有通用原理——没做过缓存就写「未证实」，页面上也只让你讲原理，不许往项目上靠。填写的问题会进入 `.drill.html`：题目默认遮住答案，自己讲一遍再点开对照，然后自评「会 / 模糊 / 不会」，进度存在浏览器本地，下次打开只练没过的；支持按状态和题型筛选、一键重置。追问树支持 2–3 层（`parentFollowup`），报告按父子顺序缩进并标 `L2`/`L3`；每档讲稿标题会显示**预计时长与字数**（中文按 240 字/分钟），超目标 20% 会提示。
 
 **选项目 / 多岗位**：`roleFit` 回答「这个项目适合投什么岗」，`strong` 必须有实现层证据；`targets` 把多个 JD 放在同一份证据上逐条判级，输出覆盖度对比表；`portfolio` 汇总多个项目，回答「简历先放哪个、哪个配哪个方向」。这三块只汇总，不跨仓库核对源码，报告里会写明边界。
 
@@ -82,7 +82,7 @@ node project-role-match/bin/project-role-match.mjs compare \
 
 ## 复盘与交接
 
-每次 `write` 除了报告、HTML、回执（完整版还有 drill 页），还会存一份同名的 `.input.json`——就是这次分析用的原始输入，含当时的 git 提交号与未提交改动数。半年后想复现判断、换人接手、或者核对「当时为什么说这条是未证实」，看它比看报告直接。输入里可能有口述原话，对外分享前先检查。
+v2 和 v3 的非 study 阶段还会存一份同名的 `.input.json`——就是这次分析用的原始输入，含当时的 git 提交号与未提交改动数。半年后想复现判断、换人接手、或者核对「当时为什么说这条是未证实」，看它比看报告直接。输入里可能有口述原话，对外分享前先检查。
 
 ```sh
 # 这个项目分析过哪些岗位，哪版覆盖最好
@@ -113,8 +113,8 @@ node project-role-match/bin/project-role-match.mjs baseline --role java-backend 
 新报告可以先用 `--init` 生成待填 JSON。省略 `--stage` 时生成决策卡模板。加 `--output` 创建新文件，省略它则输出 JSON 到终端。生成的 `$schema` 指向安装包内与所选阶段对应的 Schema，编辑器可以补全字段并提示结构错误。
 
 ```sh
-node project-role-match/bin/project-role-match.mjs --init --stage card --output report.json
-node project-role-match/bin/project-role-match.mjs check --root "<目标仓库>" --input report.json --stage card --quality strict
+node project-role-match/bin/project-role-match.mjs --init --stage study --output report.json
+node project-role-match/bin/project-role-match.mjs check --root "<目标仓库>" --input report.json --stage study --quality strict
 ```
 
 先把模板里的 TODO 换成实际分析和源码摘录。字段、枚举和组合结构见 [JSON Schema](project-role-match/references/report-input.schema.json)。逐行源码核对、引用是否可解析、证据层级是否支撑结论由 CLI 继续检查。
@@ -127,8 +127,9 @@ v2 HTML 完整版支持复制整段简历、单条 bullet 及每档讲稿。主�
 | `examples/search` | 前端开发 | 输入防抖、AbortController 请求取消、组合框可访问性 |
 | `examples/rag` | AI 应用开发 | 重叠切分、检索阈值、模型调用重试和离线评测 |
 | `examples/booking` + `booking-interviewpack-report.json` | Java 后端工程师（无 JD） | schemaVersion 2 作战包：通用岗位画像、逐条对照、简历 bullet、分时长讲稿与三层追问树、岗位适配/多 JD 对比/portfolio、五类八股地图与练习页 |
+| `examples/booking` + `booking-study-report.json` | 后端开发 | v3 学习包：三个模块、两条写入链路、四个阅读站、两条练习和三天计划 |
 
-每个目录包含可引用的源码，仓库根目录有对应的 `*-report.json` 报告输入。前三套是旧版（`=1`）示例，第四套是 `=2` 作战包示例（只有岗位名称、无 JD），四套都通过 strict 门禁并各有 Markdown、HTML 和回执的 golden 基线。换一个示例试跑：
+各示例的报告输入位于 `examples/`，配套源码在对应子目录。v1、v2 和 v3 示例均通过 strict 门禁并各有 Markdown、HTML 和回执 golden。
 
 ```sh
 node project-role-match/bin/project-role-match.mjs write --root examples/search --input examples/search-report.json --quality strict

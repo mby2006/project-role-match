@@ -1,0 +1,201 @@
+{
+  "schema": "project-role-match.receipt/1",
+  "tool": {
+    "name": "project-role-match",
+    "version": "<version>"
+  },
+  "generatedAt": "<generatedAt>",
+  "ok": true,
+  "role": "后端开发",
+  "basis": "按预约夹具中的路由、SQL 与挂载证据评估后端学习价值。",
+  "scope": "仅核对三个源文件，运行行为留给练习验证。",
+  "revision": "预约示例源码",
+  "declaredCoverage": null,
+  "summary": {
+    "matches": 1,
+    "citations": 7,
+    "questions": 3,
+    "categories": [
+      "数据库与数据一致性"
+    ],
+    "gaps": 1
+  },
+  "jd": {
+    "source": "role-baseline",
+    "label": "后端开发通用岗位画像（AI 生成，非用户 JD）",
+    "items": [
+      {
+        "id": "JD-01",
+        "text": "理解关系数据库唯一约束与冲突写入",
+        "priority": "must",
+        "level": "verified"
+      },
+      {
+        "id": "JD-02",
+        "text": "能提供负载测试与指标记录",
+        "priority": "plus",
+        "level": "unverified"
+      }
+    ]
+  },
+  "coverage": {
+    "must": {
+      "total": 1,
+      "verified": 1,
+      "partial": 0,
+      "unverified": 0,
+      "not-implemented": 0
+    },
+    "plus": {
+      "total": 1,
+      "verified": 0,
+      "partial": 0,
+      "unverified": 1,
+      "not-implemented": 0
+    }
+  },
+  "highlights": [
+    "组合唯一约束与冲突写入"
+  ],
+  "project": {
+    "name": "预约样例",
+    "role": "",
+    "period": ""
+  },
+  "sources": [
+    {
+      "path": "bookings.mjs",
+      "startLine": 2,
+      "endLine": 3,
+      "sha256": "b8b155b537e684d385c27adb229b9579e12ba0d2b7ff3f9244e8a696cae8f27a"
+    },
+    {
+      "path": "bookings.mjs",
+      "startLine": 4,
+      "endLine": 5,
+      "sha256": "ea3070159de949636a7642c6011624c265f68f33b0e42188e977973ec6fc92b2"
+    },
+    {
+      "path": "bookings.mjs",
+      "startLine": 6,
+      "endLine": 7,
+      "sha256": "df55a3f6814f3e865c47d120dbd95ab29274672c9fa6d56e5a4edf070fd21649"
+    },
+    {
+      "path": "bookings.mjs",
+      "startLine": 10,
+      "endLine": 10,
+      "sha256": "16ee623fb49cca959573747356a15d16b188db13f3d48e2b788fd58797d10098"
+    },
+    {
+      "path": "schema.sql",
+      "startLine": 5,
+      "endLine": 5,
+      "sha256": "58eed48351eb2ffdd6dc009315d07fa9ac2de6320aebdd400afa1b90fac52ca7"
+    },
+    {
+      "path": "server.mjs",
+      "startLine": 8,
+      "endLine": 9,
+      "sha256": "cfa0aefe855ff6ae49e34aa0080a21e7ca9604e8ae6b58735e3c6168137374b5"
+    },
+    {
+      "path": "schema.sql",
+      "startLine": 2,
+      "endLine": 2,
+      "sha256": "333c4d6f10f93e95cda8523b3b8becd55d20cd104d41ad887f1024c43c76adba"
+    }
+  ],
+  "stage": "study",
+  "study": {
+    "tier": "C",
+    "modules": 3,
+    "flows": 2,
+    "readingStops": 4,
+    "readingMinutes": 90,
+    "exercises": 2,
+    "planDays": 3,
+    "knowledgeTopics": 6
+  },
+  "quality": {
+    "profile": "strict",
+    "ok": true,
+    "gates": [
+      {
+        "id": "citations",
+        "status": "pass",
+        "checked": 7,
+        "total": 7,
+        "issues": []
+      },
+      {
+        "id": "structure",
+        "status": "pass",
+        "checked": 1,
+        "total": 1,
+        "issues": []
+      },
+      {
+        "id": "questions",
+        "status": "pass",
+        "checked": 1,
+        "total": 1,
+        "minimumPerMatch": 3,
+        "totalQuestions": 3,
+        "issues": []
+      },
+      {
+        "id": "coverage",
+        "status": "pass",
+        "mode": "distinct-categories",
+        "expected": 1,
+        "covered": [
+          "数据库与数据一致性"
+        ],
+        "issues": []
+      },
+      {
+        "id": "jd-evidence",
+        "status": "pass",
+        "checked": 2,
+        "total": 2,
+        "issues": []
+      },
+      {
+        "id": "learnability",
+        "status": "pass",
+        "checked": 36,
+        "total": 36,
+        "issues": []
+      },
+      {
+        "id": "study-depth",
+        "status": "pass",
+        "checked": 329,
+        "total": 329,
+        "issues": []
+      },
+      {
+        "id": "knowledge",
+        "status": "pass",
+        "checked": 14,
+        "total": 14,
+        "issues": []
+      }
+    ],
+    "errors": [],
+    "warnings": []
+  },
+  "artifacts": {
+    "markdown": {
+      "path": ".project-role-match/<date>-预约样例-学习包.md",
+      "sha256": "a19c6516fa950be8203a5cb923f8261486d5f432215bd4e89738a67f4226216d",
+      "bytes": 18217
+    },
+    "html": {
+      "path": ".project-role-match/<date>-预约样例-学习包.html",
+      "sha256": "f183d8c976992a6758290f7df9101980eac9c8b6099599a3fb6ccc659adfe320",
+      "bytes": 59146
+    }
+  }
+}

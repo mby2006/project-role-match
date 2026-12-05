@@ -61,7 +61,7 @@ test("golden update rejects an explicit frozen example and preserves its bytes",
   assert.equal(await hashFile(path), before);
 });
 
-test("golden dry run lists only the v2 update and preserves the v2 receipt", async () => {
+test("golden dry run lists only unfrozen examples and preserves the v2 receipt", async () => {
   const receipt = join(goldenDir, "booking-interviewpack.receipt.json");
   const before = await hashFile(receipt);
   const { mtimeMs } = await stat(receipt);
@@ -69,7 +69,7 @@ test("golden dry run lists only the v2 update and preserves the v2 receipt", asy
   const { stdout, stderr } = await run(process.execPath, [updateScript, "--dry-run"], { cwd });
 
   assert.deepEqual(stdout.trim().split(/\r?\n/), [
-    "Would update: booking-interviewpack",
+    "Would update: booking-interviewpack, booking-study",
     "Skipping frozen v1: booking, search, rag",
   ]);
   assert.equal(stderr, "");
@@ -88,7 +88,7 @@ test("golden update reports an unknown name with the available examples", async 
   await assert.rejects(run(process.execPath, [updateScript, "--dry-run", "unknown"], { cwd }), (error) => {
     assert.equal(error.code, 1);
     assert.match(error.stderr, /Unknown golden example "unknown"/);
-    assert.match(error.stderr, /Available examples: booking, search, rag, booking-interviewpack/);
+    assert.match(error.stderr, /Available examples: booking, search, rag, booking-interviewpack, booking-study/);
     return true;
   });
 });

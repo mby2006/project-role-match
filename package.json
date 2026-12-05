@@ -1,6 +1,6 @@
 {
   "name": "project-role-match",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "private": true,
   "description": "Source-backed job match reports for coding agents",
   "license": "MIT",
@@ -8,7 +8,7 @@
     "node": ">=20"
   },
   "scripts": {
-    "test": "node --test test/cli.test.mjs test/evidence.test.mjs test/report-v2.test.mjs test/report-quality.test.mjs test/drill.test.mjs test/compare.test.mjs test/baselines.test.mjs test/report-contract.test.mjs test/golden.test.mjs test/frozen.test.mjs test/metadata.test.mjs test/release-prepare.test.mjs",
+    "test": "node --test test/cli.test.mjs test/evidence.test.mjs test/report-v2.test.mjs test/report-quality.test.mjs test/drill.test.mjs test/compare.test.mjs test/baselines.test.mjs test/report-contract.test.mjs test/golden.test.mjs test/frozen.test.mjs test/metadata.test.mjs test/release-prepare.test.mjs test/study.test.mjs test/study-quality.test.mjs test/study-render.test.mjs test/study-cli.test.mjs",
     "test:golden": "node --test test/golden.test.mjs",
     "test:update-golden": "node scripts/update-golden.mjs",
     "release:prepare": "node scripts/release-prepare.mjs",

@@ -1,3 +1,4 @@
+import { rubricCriteria, studyStats } from "./report-study.mjs";
 import { estimateSpeech, formatDuration, paceLabel } from "./report-pace.mjs";
 import { evidenceLayerLabels, formatBriefEvidence } from "./report-evidence.mjs";
 import { orderFollowups } from "./report-followups.mjs";
@@ -1560,13 +1561,16 @@ function statusClass(status) {
   return "status-unverified";
 }
 
-function renderEvidenceList(evidence) {
+function renderEvidenceList(evidence, plainPaths = false) {
   return evidence
     .map((citation) => {
       const layer = citation.layer
         ? `<span class="layer">${escapeHtml(evidenceLayerLabels[citation.layer] ?? citation.layer)}</span>`
         : "";
-      return `<li><a href="../${escapeHtml(citation.href)}"><code>${escapeHtml(citation.path)}</code></a><span class="lines">${citationLine(citation)}</span>${layer}</li>`;
+      const source = plainPaths
+        ? `<code>${escapeHtml(citation.path)}:${citation.startLine}</code>`
+        : `<a href="../${escapeHtml(citation.href)}"><code>${escapeHtml(citation.path)}</code></a>`;
+      return `<li>${source}<span class="lines">${citationLine(citation)}</span>${layer}</li>`;
     })
     .join("\n");
 }
@@ -1715,7 +1719,7 @@ function renderTargetsHtml(targets, coverage, source, stage) {
     if (!missing.length) return "";
     return `<li><b>${escapeHtml(target.id)} ${escapeHtml(target.label)}</b> 还缺：${missing.map((item) => `${escapeHtml(item.id)} ${renderInline(item.text)}`).join("；")}</li>`;
   }).filter(Boolean);
-  const details = stage === "full" ? targets.map((target) => {
+  const details = stage === "full" || stage === "study" ? targets.map((target) => {
     const items = target.items.map((item) => {
       const refs = item.refs.map((ref) => `<code>${escapeHtml(ref.id)}</code>`).join("、");
       return `<li><code>${escapeHtml(item.id)}</code> ${renderInline(item.text)} · ${item.priority === "must" ? "必备" : "加分"} · ${escapeHtml(item.status)}${refs ? `<br>依据：${refs}` : ""}${item.note ? `<br>${renderInline(item.note)}` : ""}</li>`;
@@ -1761,29 +1765,30 @@ ${portfolio.note ? `<p class="hero-sub">${renderInline(portfolio.note)}</p>` : "
 }
 
 function renderKnowledgeHtml(knowledgeMap, knowledgeCoverage, hasDrill) {
-  const coverage = knowledgeCoverage
+  const study = knowledgeCoverage === undefined;
+  const coverage = (knowledgeCoverage ?? [])
     .map(({ label, covered }) => `<span class="kn-cov${covered ? " on" : ""}">${escapeHtml(label)}${covered ? " ✓" : " · 无证据"}</span>`)
     .join("");
-  const order = ["index", "transaction", "lock", "cache", "mq", "concurrency", "api", "other"];
+  const order = study ? [...new Set(knowledgeMap.map(({ track }) => track))]
+    : ["index", "transaction", "lock", "cache", "mq", "concurrency", "api", "other"];
   const groups = order
-    .map((category) => ({ category, items: knowledgeMap.filter((item) => item.category === category) }))
+    .map((category) => ({ category, items: knowledgeMap.filter((item) => (study ? item.track : item.category) === category) }))
     .filter((group) => group.items.length);
   const body = groups.map((group) => `<h3 class="kn-group">${escapeHtml(group.items[0].categoryLabel)}</h3>
 <div class="kn-grid">${group.items.map((item) => `<article class="kn">
 <div class="kn-head"><span class="status ${statusClass(item.status)}">${escapeHtml(item.status)}</span><h4>${escapeHtml(item.topic)}</h4></div>
 <p class="kn-hook">项目里的落点：${renderInline(item.projectHook)}</p>
 <ul class="kn-points">${item.points.map((point) => `<li>${renderInline(point)}</li>`).join("")}</ul>
-${item.note ? `<p class="kn-note">缺口：${renderInline(item.note)}</p>` : ""}
+${study && item.readThis.length ? `<p>读哪一站：${escapeHtml(item.readThis.join("、"))}</p>\n` : ""}${item.note ? `<p class="kn-note">缺口：${renderInline(item.note)}</p>` : ""}
 ${item.questions.map((entry, index) => `<details class="qa"><summary><span class="q-index">Q${index + 1}</span><span class="q-text">${renderInline(entry.question)}</span></summary><div class="qa-answer">${renderRichText(entry.answer)}${entry.whenUnknown ? `<div class="unknown">不会时：${renderInline(entry.whenUnknown)}</div>` : ""}</div></details>`).join("")}
 ${renderRefsInline(item.refs)}</article>`).join("")}</div>`).join("\n");
   const drill = hasDrill
     ? '<a class="drill-link" data-drill-link hidden>开始练习 →</a>'
     : "";
   return `<section class="card" id="knowledge">
-<div class="overview-head"><h2>八股 / 知识地图</h2>${drill}</div>
+<div class="overview-head"><h2>${study ? "知识地图" : "八股 / 知识地图"}</h2>${drill}</div>
 <p class="hero-sub">标「已证实 / 部分证实」的按本项目源码讲；标「未证实」的是通用八股，只讲原理，不要往项目上靠。</p>
-<div class="kn-coverage">${coverage}</div>
-${body}
+${study ? "" : `<div class="kn-coverage">${coverage}</div>\n`}${body}
 </section>`;
 }
 
@@ -1848,8 +1853,165 @@ const drillLinkScript = String.raw`<script>
 })();
 </script>`;
 
+
+const stylesStudy = `
+.study-section { margin-top: 24px; overflow-wrap: anywhere; }
+.study-section h3 { margin-top: 22px; }
+.study-section h4 { margin-bottom: 8px; }
+.study-section .study-table { width: 100%; border-collapse: collapse; text-align: left; }
+.study-table th, .study-table td { padding: 10px 12px; border-bottom: 1px solid var(--border); vertical-align: top; }
+.study-table th { background: var(--surface-2); }
+.study-section .study-table-scroll { overflow-x: auto; }
+.study-section .study-facts { margin: 0; display: grid; gap: 8px; }
+.study-facts > div { display: grid; grid-template-columns: minmax(6em, 1fr) 4fr; gap: 12px; }
+.study-facts dt { font-weight: 700; }
+.study-facts dd { margin: 0; }
+.study-section .study-item { padding: 14px 0; border-top: 1px solid var(--border); }
+.study-section .study-item h3 { margin: 0 0 12px; }
+.study-section .study-item label { display: inline-flex; align-items: baseline; gap: 8px; cursor: pointer; }
+.study-item input { accent-color: var(--accent); }
+.study-section code { white-space: pre-wrap; overflow-wrap: anywhere; }
+@media print { .study-item { break-inside: avoid; } }
+`;
+
+const studyProgressScript = `<script>
+(() => {
+  document.querySelectorAll("[data-study-progress]").forEach((box) => {
+    // pathname contains the final filename, including the publication collision suffix.
+    const key = "project-role-match.study:" + location.pathname + ":" + box.dataset.studyProgress;
+    try { box.checked = localStorage.getItem(key) === "1"; } catch {}
+    box.addEventListener("change", () => {
+      try { localStorage.setItem(key, box.checked ? "1" : "0"); } catch {}
+    });
+  });
+})();
+</script>`;
+
+function studySection(id, title, content) {
+  return `<section class="card study-section" id="${id}"><h2>${title}</h2>
+${content}
+</section>`;
+}
+
+function studyTable(headers, rows) {
+  return `<div class="study-table-scroll" tabindex="0" role="region" aria-label="${headers.join("、")}"><table class="study-table"><thead><tr>${headers.map((name) => `<th scope="col">${name}</th>`).join("")}</tr></thead>
+<tbody>${rows.map((row) => `<tr>${row.map((cell) => `<td>${cell}</td>`).join("")}</tr>`).join("\n")}</tbody></table></div>`;
+}
+
+function studyFacts(entries) {
+  return `<dl class="study-facts">${entries.map(([name, value]) =>
+    `<div><dt>${name}</dt><dd>${value}</dd></div>`).join("")}</dl>`;
+}
+
+function studyList(items, { ordered = false, format = escapeHtml } = {}) {
+  if (!items.length) return "<p>—</p>";
+  const tag = ordered ? "ol" : "ul";
+  return `<${tag}>${items.map((item) => `<li>${format(item)}</li>`).join("")}</${tag}>`;
+}
+
+function studyCode(text) {
+  return `<code>${escapeHtml(text)}</code>`;
+}
+
+function studyRefs(items) {
+  return items.map(studyCode).join("、") || "—";
+}
+
+function renderStudyProfile(profile) {
+  return studySection("study-profile", "项目档案",
+    `<h3>这是什么</h3><p>${escapeHtml(profile.summary)}</p>
+<h3>技术栈与规模</h3><p>${escapeHtml(profile.kind)} · ${escapeHtml(profile.stack.join("、"))} · 已梳理 ${profile.modules.length} 个模块、${profile.flows.length} 条链路</p>
+<h3>模块地图</h3>${studyTable(["模块", "职责", "路径", "入口", "主线"], profile.modules.map((item) => [
+      escapeHtml(`${item.id} ${item.name}`), escapeHtml(item.responsibility), studyRefs(item.paths), item.entry ? studyCode(item.entry) : "—", item.core ? "是" : "否",
+    ]))}
+<h3>端到端链路</h3>${profile.flows.map((flow) => `<h4>${escapeHtml(`${flow.id} ${flow.name}`)}</h4>
+${studyList(flow.steps, { ordered: true, format: ({ text, ref }) => escapeHtml(text) + (ref ? ` · ${studyCode(ref)}` : "") })}
+${studyFacts([["可观察结果", escapeHtml(flow.observable)], ["会在哪坏", escapeHtml(flow.breaksIf.join("；"))]])}`).join("\n")}
+<h3>可以跳过</h3>${studyList(profile.ignore, { format: ({ paths, reason }) => `${studyRefs(paths)} · ${escapeHtml(reason)}` })}
+<h3>项目短板</h3>${studyList(profile.shortfalls, { format: ({ text, impact }) => `${escapeHtml(text)} · ${escapeHtml(impact)}` })}`);
+}
+
+function renderStudyVerdict(verdict) {
+  return studySection("study-verdict", "值不值得写",
+    `<p><strong>可讲深度 ${verdict.tier}</strong>　${escapeHtml(verdict.why)}</p>
+${studyFacts([["最佳切入点", escapeHtml(verdict.bestAngle)], ["别讲什么", escapeHtml(verdict.weakestAngle)]])}
+${studyTable(["判据", "满足", "证据", "说明"], verdict.rubric.map(({ id, met, evidenceRefs, note }) =>
+      [rubricCriteria[id], met ? "是" : "否", studyRefs(evidenceRefs), escapeHtml(note) || "—"]))}`);
+}
+
+function studyItem(id, title, body) {
+  return `<article class="study-item" id="study-item-${escapeHtml(id)}"><h3><label>
+<input type="checkbox" data-study-progress="${escapeHtml(id)}"><span>${escapeHtml(title)}</span>
+</label></h3>${body}</article>`;
+}
+
+function renderStudyRoute(readingRoute) {
+  return studySection("study-route", "源码阅读路线",
+    `${studyTable(["站点", "文件", "目标", "分钟"], readingRoute.map((item) => [
+      `<a href="#study-item-${escapeHtml(item.id)}">${escapeHtml(`${item.id} ${item.title}`)}</a>`,
+      studyRefs(item.files), escapeHtml(item.goal), item.minutes,
+    ]))}
+${readingRoute.map((item) => studyItem(item.id, `${item.id}　${item.title}（${item.minutes} 分钟）`,
+      `${studyFacts([["文件", studyRefs(item.files)], ["符号", studyRefs(item.symbols)], ["目标", escapeHtml(item.goal)]])}
+<h4>看什么</h4>${studyList(item.lookFor)}<h4>自测</h4>${studyList(item.checkpoint)}
+${studyFacts([["关联亮点", escapeHtml(item.highlightRefs.join("、")) || "—"], ...(item.evidenceRefs.length ? [["证据", studyRefs(item.evidenceRefs)]] : [])])}`)).join("\n")}`);
+}
+
+function renderStudyExercises(exercises) {
+  return studySection("study-exercises", "动手练习", [...exercises].sort((a, b) => a.level.localeCompare(b.level)).map((item) =>
+    studyItem(item.id, `${item.level} · ${item.id}　${item.title}（${item.minutes} 分钟）`,
+      `${studyFacts([["依赖", studyRefs(item.dependsOn)], ["关联亮点", escapeHtml(item.linkedHighlights.join("、"))], ...(item.files.length ? [["文件", studyRefs(item.files)]] : [])])}
+<h4>步骤</h4>${studyList(item.steps, { ordered: true })}
+<h4>命令</h4>${studyList(item.commands, { format: studyCode })}
+<h4>验收</h4>${studyList(item.acceptance)}
+${studyFacts([["产出", studyCode(item.deliverable)], ...(item.risk ? [["风险", escapeHtml(item.risk)]] : [])])}`)).join("\n"));
+}
+
+function renderStudyPlan(plan) {
+  return studySection("study-plan", "学习计划", `<p>${plan.totalDays} 天，每天预计 ${plan.hoursPerDay} 小时。</p>
+${studyTable(["天", "主题", "内容", "产出", "小时"], plan.days.map(({ day, theme, items, deliverable, hours }) =>
+    [day, escapeHtml(theme), items.map((id) => `<a href="#study-item-${escapeHtml(id)}">${escapeHtml(id)}</a>`).join("、"), escapeHtml(deliverable), hours]))}
+<h3>里程碑</h3>${studyList(plan.milestones, { format: ({ at, canNow }) => escapeHtml(`${at} · ${canNow}`) })}`);
+}
+
+function renderStudyFit(roleFit) {
+  return studySection("role-fit", "岗位适配",
+    `${roleFit.note ? `<p>${escapeHtml(roleFit.note)}</p>` : ""}
+${studyTable(["岗位", "适配度", "理由", "短板", "证据"], roleFit.roles.map((item) =>
+      [escapeHtml(item.role), escapeHtml(item.fitLabel), escapeHtml(item.why), escapeHtml(item.gaps.join("；")) || "—", studyRefs(item.refs.map(({ id }) => id))]))}`);
+}
+
+function renderStudyHighlights(v2, matchByTitle) {
+  return studySection("study-highlights", "亮点清单", v2.study.highlights.map((title) => {
+    const match = matchByTitle.get(title);
+    const { analysis, ownership } = v2.study.matchesByTitle.get(title);
+    return `<article class="study-item"><h3>${escapeHtml(title)}</h3>
+${studyFacts([
+      ["问题是什么", escapeHtml(match.finding)], ["常见做法", escapeHtml(analysis.alternatives)],
+      ["本项目做法", escapeHtml(analysis.flow)], ["为什么难", escapeHtml(analysis.tradeoffs)],
+      ["失败模式", escapeHtml(analysis.failureModes.join("；"))], ["边界", escapeHtml(analysis.limits)],
+      ["源码证据", studyRefs(match.evidence.map(({ path, startLine }) => `${path}:${startLine}`))],
+      ["一句话", escapeHtml(v2.deliverablesByTitle.get(title).pitch ?? "")],
+      ["掌握层级", escapeHtml(`${ownership.current} → ${ownership.target} · ${ownership.claimable}`)],
+      ...(ownership.blockedBy.length ? [["升级条件", escapeHtml(ownership.blockedBy.join("；"))]] : []),
+    ])}</article>`;
+  }).join("\n") || "<p>当前证据尚未支持主打亮点。</p>");
+}
+
+function renderStudyIntro(study) {
+  const { tier, readingMinutes, planDays } = studyStats(study);
+  const first = study.readingRoute[0];
+  return studySection("decision", "30 秒导读", studyFacts([
+    ["可讲深度", tier], ["最佳角度", escapeHtml(study.projectProfile.verdict.bestAngle)],
+    ["第一站", first ? `<a href="#study-item-${escapeHtml(first.id)}">${escapeHtml(`${first.id} · ${first.title}`)}</a> · ${studyRefs(first.files)}` : "待安排"],
+    ["总时长", `阅读 ${readingMinutes} 分钟 · 练习 ${study.exercises.reduce((total, item) => total + item.minutes, 0)} 分钟 · ${planDays} 天`],
+  ]));
+}
+
 export function renderReportHtmlV2(report, v2, options = {}) {
   const { includeExcerpts = false, hasDrill = false } = options;
+  const { study } = v2;
+  const isStudyStage = v2.stage === "study";
   const citationByTitle = new Map(report.matches.map((match) => [match.title, match.evidence]));
   const matchByTitle = new Map(report.matches.map((match) => [match.title, match]));
 
@@ -1904,9 +2066,9 @@ export function renderReportHtmlV2(report, v2, options = {}) {
       ? `<div class="block"><h3>源码摘录</h3>${renderExcerptDetails(own)}</div>`
       : "";
     const otherEvidence = others.length
-      ? `<div class="block"><h3>该亮点的其他证据</h3><ul class="evidence">${renderEvidenceList(others)}</ul></div>\n`
+      ? `<div class="block"><h3>该亮点的其他证据</h3><ul class="evidence">${renderEvidenceList(others, Boolean(study))}</ul></div>\n`
       : "";
-    return `<div class="block"><h3>证据来源：${escapeHtml(title)}</h3><p class="requirement"><span class="label">${escapeHtml(match.category)}</span>${renderInline(match.requirement)}</p><ul class="evidence">${renderEvidenceList(own)}</ul></div>
+    return `<div class="block"><h3>证据来源：${escapeHtml(title)}</h3><p class="requirement"><span class="label">${escapeHtml(match.category)}</span>${renderInline(match.requirement)}</p><ul class="evidence">${renderEvidenceList(own, Boolean(study))}</ul></div>
 ${otherEvidence}<div class="block"><h3>项目做法</h3>${renderRichText(match.finding)}</div>${analysis}
 <div class="block"><h3>面试讲法</h3>${renderRichText(match.interview)}</div>${questions ? `\n${questions}` : ""}${excerpts ? `\n${excerpts}` : ""}`;
   };
@@ -1934,7 +2096,7 @@ ${matchDetailHtml(title)}
       .join("\n");
 
   // 决策卡阶段不构造交付物：此时 scripts 可能整块缺席，无需渲染。
-  const deliverables = v2.stage === "card" ? "" : v2.decision.highlights.map((title, index) => {
+  const deliverables = v2.stage === "card" || isStudyStage ? "" : v2.decision.highlights.map((title, index) => {
     const data = v2.deliverablesByTitle.get(title);
     if (!data) return "";
     const scripts = [1, 3, 5].map((minutes) => {
@@ -1975,7 +2137,7 @@ ${matchDetailHtml(title)}
 ${scripts}
 </div>
 ${followups ? `<span class="mini-label">追问树</span>${followups}` : ""}
-<span class="mini-label">证据</span><ul class="evidence">${renderEvidenceList(citationByTitle.get(title) ?? [])}</ul>
+<span class="mini-label">证据</span><ul class="evidence">${renderEvidenceList(citationByTitle.get(title) ?? [], Boolean(study))}</ul>
 </article>`;
   }).join("\n");
 
@@ -1994,7 +2156,7 @@ ${followups ? `<span class="mini-label">追问树</span>${followups}` : ""}
     return `<li>${renderRichText(bullet.text)}${result}${provenance}<span class="bullet-meta">${meta} · ${bullet.kind === "result" ? "成果型" : "行为型"}</span></li>`;
   };
   const resumeChecks = (() => {
-    if (!v2.resume) return "";
+    if (isStudyStage || !v2.resume) return "";
     const { writing, keywords } = v2.resume;
     const writingItems = writing.map(({ number, issues }) => `<li>第 ${number} 条：${escapeHtml(issues.join("；"))}</li>`).join("");
     const keywordItems = keywords.map((item) =>
@@ -2005,6 +2167,7 @@ ${followups ? `<span class="mini-label">追问树</span>${followups}` : ""}
     ].join("");
   })();
   const resumeSection = (() => {
+    if (isStudyStage) return "";
     if (!resumeBullets.length) {
       return resumeChecks ? `<section class="card resume" id="resume"><h2>简历项目经历</h2><p>当前没有可复制的简历条目。</p>${resumeChecks}</section>` : "";
     }
@@ -2059,14 +2222,14 @@ ${resumeChecks}
     ? '<p class="baseline-notice">⚠ 本分析基于 AI 依据岗位名称生成的通用岗位画像，并非用户提供的真实 JD，建议补充 JD 后复核。</p>'
     : "";
   // 项目优先的适配判断、多 JD 对比、portfolio 都属于决策卡的信息延伸，放在决策卡之后、逐条对照之前。
-  const roleFitSection = v2.roleFit ? renderRoleFitHtml(v2.roleFit) : "";
+  const roleFitSection = study ? renderStudyFit(v2.roleFit) : v2.roleFit ? renderRoleFitHtml(v2.roleFit) : "";
   const targetsSection = v2.targets?.length
     ? renderTargetsHtml(v2.targets, v2.jdCoverage, v2.jdSource, v2.stage)
     : "";
   const portfolioSection = v2.portfolio ? renderPortfolioHtml(v2.portfolio, v2.project, v2.roleFit) : "";
   // 知识地图与 drill 属于练面试，决策卡阶段不渲染。
-  const knowledgeSection = v2.knowledgeMap?.length && v2.stage !== "card"
-    ? renderKnowledgeHtml(v2.knowledgeMap, v2.knowledgeCoverage, hasDrill)
+  const knowledgeSection = study || (v2.knowledgeMap?.length && v2.stage !== "card")
+    ? renderKnowledgeHtml(v2.study?.knowledgeMap ?? v2.knowledgeMap, v2.knowledgeCoverage, hasDrill)
     : "";
   const heroMeta = [
     v2.project ? `${escapeHtml(v2.project.name)}${v2.project.kind ? `（${escapeHtml(v2.project.kind)}）` : ""}` : "",
@@ -2081,20 +2244,31 @@ ${resumeChecks}
   const tocHighlights = v2.decision.highlights.map((title, index) =>
     `<a href="#${v2.stage === "card" ? "highlight" : "deliverable"}-${index + 1}"><span>亮点</span>${escapeHtml(title)}</a>`).join("\n");
 
+  const projectName = v2.project?.name || report.role;
+  const studySections = study ? [
+    ...(isStudyStage ? [renderStudyVerdict(study.projectProfile.verdict), renderStudyProfile(study.projectProfile)]
+      : [renderStudyProfile(study.projectProfile), renderStudyVerdict(study.projectProfile.verdict)]),
+    renderStudyHighlights(v2, matchByTitle), renderStudyRoute(study.readingRoute),
+    renderStudyExercises(study.exercises), knowledgeSection, renderStudyPlan(study.studyPlan),
+  ].join("\n") : "";
+  const studyNav = study ? [
+    ["study-verdict", "值不值得写"], ["study-profile", "项目档案"], ["study-highlights", "亮点清单"],
+    ["study-route", "源码阅读路线"], ["study-exercises", "动手练习"], ["knowledge", "知识地图"], ["study-plan", "学习计划"],
+  ].map(([id, name]) => `<a href="#${id}">${name}</a>`).join("\n") : "";
   return `<!doctype html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>${escapeHtml(report.role)} · 面试作战包</title>
+<title>${isStudyStage ? `${escapeHtml(projectName)} · 项目学习包` : `${escapeHtml(report.role)} · 面试作战包`}</title>
 <script>
 try {
   const theme = localStorage.getItem("${themeStorageKey}");
   if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
 } catch {}
 </script>
-<style>${stylesV2Base}\n${stylesV2}\n${reportActionStyles}${improvement ? `\n${stylesChecklist}` : ""}</style>
+<style>${stylesV2Base}\n${stylesV2}\n${reportActionStyles}${improvement ? `\n${stylesChecklist}` : ""}${study ? stylesStudy : ""}</style>
 </head>
 <body>
 <a class="skip" href="#main">跳到正文</a>
@@ -2102,29 +2276,31 @@ try {
 <aside class="sidebar">
 <p class="brand">project-role-match</p>
 <nav aria-label="报告目录">
-<a href="#decision"><span>00</span>30 秒决策卡</a>
-${roleFitSection ? '<a href="#role-fit"><span>01</span>适合投什么岗</a>' : ""}
+<a href="#decision"><span>00</span>${isStudyStage ? "30 秒导读" : "30 秒决策卡"}</a>${studyNav ? "\n" + studyNav : ""}
+${roleFitSection ? '<a href="#role-fit"><span>01</span>' + (study ? "岗位适配" : "适合投什么岗") + '</a>' : ""}
 ${targetsSection ? '<a href="#targets"><span>02</span>多 JD 对比</a>' : ""}
 ${portfolioSection ? '<a href="#portfolio"><span>03</span>多项目 portfolio</a>' : ""}
 <a href="#jd-matrix"><span>04</span>岗位要求对照</a>
 ${tocJd}
 ${deliverables || resumeSection ? '<a href="#deliverables"><span>05</span>求职交付物</a>' : ""}
-${tocHighlights}
-${knowledgeSection ? '<a href="#knowledge"><span>06</span>八股 / 知识地图</a>' : ""}
+${isStudyStage ? "" : tocHighlights}
+${!study && knowledgeSection ? '<a href="#knowledge"><span>06</span>八股 / 知识地图</a>' : ""}
 ${hasDrill ? '<a class="nav-drill" data-drill-link hidden>▸ 交互式练习</a>' : ""}
-${gapSections ? '<a href="#gaps"><span>--</span>待核实事项</a>' : ""}
+${study ? '<a href="#gaps">待核实与边界</a>' : gapSections ? '<a href="#gaps"><span>--</span>待核实事项</a>' : ""}
 ${improvement ? '<a href="#improvement"><span>--</span>补强清单</a>' : ""}
 </nav>
 <p class="sidebar-note">${report.matches.length} 个亮点<br>${v2.jdItems.length} 条岗位要求</p>
 </aside>
 <main id="main">
 <header class="hero">
-<p class="eyebrow">证据化面试作战包</p>
-<h1>${escapeHtml(report.role)}</h1>
-<p class="hero-sub">${heroMeta || "决策卡 · 岗位逐条对照 · 可直接使用的简历与讲稿"}</p>
+<p class="eyebrow">${isStudyStage ? "项目学习包" : "证据化面试作战包"}</p>
+<h1>${escapeHtml(isStudyStage ? projectName : report.role)}</h1>
+<p class="hero-sub">${isStudyStage
+    ? [heroMeta, `${study.projectProfile.modules.length} 个已梳理模块`, escapeHtml(v2.decision.pitch)].filter(Boolean).join(" · ")
+    : heroMeta || "决策卡 · 岗位逐条对照 · 可直接使用的简历与讲稿"}</p>
 <div class="report-actions">${reportPrintButton}<span id="report-feedback" role="status"></span></div>
 </header>
-<section class="card decision-card" id="decision">
+${isStudyStage ? renderStudyIntro(study) : `<section class="card decision-card" id="decision">
 <div class="overview-head"><h2>30 秒决策卡</h2><div class="stats"><span>定位：${escapeHtml(v2.cLevelLabel)}</span><span>${escapeHtml(v2.coverageBrief)}</span></div></div>
 ${notice}
 <div class="action-card action-${v2.decision.action.type}">
@@ -2139,7 +2315,7 @@ ${notice}
 <div><dt>适合岗位</dt><dd>${renderRichText(v2.decision.suitableRoles)}</dd></div>
 <div><dt>不要主动展开</dt><dd><ul class="highlight-list">${avoid || "<li>无。</li>"}</ul></dd></div>
 </dl>
-</section>
+</section>`}${studySections ? "\n" + studySections : ""}
 ${roleFitSection}
 ${targetsSection}
 ${portfolioSection}
@@ -2163,10 +2339,10 @@ ${orphanSections}` : ""}
 ${deliverables || resumeSection ? `<h2 class="details-heading" id="deliverables">求职交付物</h2>
 ${resumeSection}
 ${deliverables}` : ""}
-${knowledgeSection}
-${gapSections ? `<section class="gaps" id="gaps"><h2>待核实事项</h2>${gapSections}</section>` : ""}
+${study ? "" : knowledgeSection}
+${study ? `<section class="gaps" id="gaps"><h2>待核实与边界</h2>${avoid ? `<h3>不要主动展开</h3><ul>${avoid}</ul>` : ""}${gapSections || "<p>当前范围没有额外待核实事项。</p>"}</section>` : gapSections ? `<section class="gaps" id="gaps"><h2>待核实事项</h2>${gapSections}</section>` : ""}
 ${improvement}
-<footer class="footer">由 project-role-match 生成 · 源码链接相对于本报告所在目录</footer>
+<footer class="footer">由 project-role-match 生成 · ${study ? "源码位置相对于项目根目录" : "源码链接相对于本报告所在目录"}</footer>
 </main>
 </div>
 <button class="theme-toggle" id="theme-toggle" type="button" aria-label="切换主题"><span class="dot" aria-hidden="true"></span><span id="theme-label">深色</span></button>
@@ -2191,7 +2367,7 @@ ${reportInteractionScript}
   sync();
 })();
 </script>
-${hasDrill ? drillLinkScript : ""}
+${hasDrill ? drillLinkScript : ""}${study ? studyProgressScript : ""}
 </body>
 </html>
 `;

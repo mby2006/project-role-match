@@ -1524,7 +1524,7 @@ test("schemaVersion 2 rejects missing required fields before quality gates", asy
     invoke("check", example, manifest, cli, ["--quality", "strict"]),
     /schemaVersion 2 input error: decision is required/,
   );
-  const badVersion = await draftV2(folder, (report) => { report.schemaVersion = "3"; });
+  const badVersion = await draftV2(folder, (report) => { report.schemaVersion = "4"; });
   await assert.rejects(
     invoke("check", example, badVersion),
     /Unsupported schemaVersion/,
@@ -1885,7 +1885,7 @@ test("list reads every receipt in the report directory", async (t) => {
   assert.deepEqual([missing.markdown, missing.drill, missing.input], ["", "", ""]);
 
   const markdown = (await run(process.execPath, [cli, "list", "--root", root, "--format", "markdown"])).stdout;
-  assert.match(markdown, /\| 时间 \| 岗位 \| 项目 \| 阶段 \| 必备 \| 加分 \| 亮点 \| 门禁 \|/);
+  assert.match(markdown, /\| 时间 \| 岗位 \| 项目 \| 阶段 \| 档次 \| 阅读站点 \| 必备 \| 加分 \| 亮点 \| 门禁 \|/);
   assert.match(markdown, /Java 后端工程师/);
   assert.match(markdown, /\| 已丢失 \| 已丢失 \| 路径无效 \|/);
   assert.match(markdown, /\| 存在 \| 未生成 \| 存在 \|/);

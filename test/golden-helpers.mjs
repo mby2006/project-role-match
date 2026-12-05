@@ -16,6 +16,7 @@ export const goldenExamples = [
   { name: "search", project: "search", input: "search-report.json", frozen: true },
   { name: "rag", project: "rag", input: "rag-report.json", frozen: true },
   { name: "booking-interviewpack", project: "booking", input: "booking-interviewpack-report.json" },
+  { name: "booking-study", project: "booking", input: "booking-study-report.json" },
 ];
 
 export async function renderExampleWorkspace(example, { nodeArgs = [] } = {}) {

@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from "node:util";
 // This test helper covers the keywords in the report schema and fails on unsupported ones.
 const keywords = new Set([
   "$schema", "$defs", "$ref", "title", "description", "type", "enum", "const", "pattern",
-  "minimum", "maximum", "minItems", "maxItems", "uniqueItems", "items",
+  "minimum", "maximum", "exclusiveMinimum", "minLength", "maxLength", "minItems", "maxItems", "uniqueItems", "items", "prefixItems",
   "required", "properties", "minProperties", "additionalProperties", "dependentRequired",
   "allOf", "anyOf", "if", "then", "else", "not",
 ]);
@@ -24,7 +24,10 @@ export function schemaProblem(document, node, value, path = "$") {
   }
   const array = Array.isArray(value);
   const object = value !== null && typeof value === "object" && !array;
-  const types = { array, object, string: typeof value === "string", integer: Number.isInteger(value) };
+  const types = {
+    array, object, string: typeof value === "string", integer: Number.isInteger(value),
+    boolean: typeof value === "boolean", number: Number.isFinite(value),
+  };
   if (node.type) {
     assert.ok(Object.hasOwn(types, node.type), `Unsupported schema type ${node.type} at ${path}`);
     if (!types[node.type]) return `${path} must be ${node.type}`;
@@ -34,16 +37,23 @@ export function schemaProblem(document, node, value, path = "$") {
   if (typeof value === "string" && node.pattern !== undefined && !new RegExp(node.pattern, "u").test(value)) {
     return `${path} does not match pattern`;
   }
-  if (typeof value === "number" && (value < node.minimum || value > node.maximum)) return `${path} is out of range`;
+  if (typeof value === "string" && ([...value].length < node.minLength || [...value].length > node.maxLength)) {
+    return `${path} has an invalid length`;
+  }
+  if (typeof value === "number" && (value < node.minimum || value > node.maximum || value <= node.exclusiveMinimum)) {
+    return `${path} is out of range`;
+  }
 
   if (array) {
     if (value.length < node.minItems || value.length > node.maxItems) return `${path} has an invalid item count`;
     if (node.uniqueItems && value.some((item, index) => value.slice(0, index).some((prior) => isDeepStrictEqual(item, prior)))) {
       return `${path} has duplicate items`;
     }
-    if (node.items) {
+    if (node.items || node.prefixItems) {
       for (const [index, item] of value.entries()) {
-        const problem = check(node.items, item, `${path}[${index}]`);
+        const rule = node.prefixItems?.[index] ?? node.items;
+        if (!rule) continue;
+        const problem = check(rule, item, `${path}[${index}]`);
         if (problem) return problem;
       }
     }

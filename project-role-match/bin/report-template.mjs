@@ -1,3 +1,5 @@
+import { rubricCriteria } from "./report-study.mjs";
+
 export const reportInputSchema = new URL("../references/report-input.schema.json", import.meta.url);
 
 export function buildInputTemplate(stage) {
@@ -11,7 +13,7 @@ export function buildInputTemplate(stage) {
   };
   const input = {
     $schema: reportInputSchema.href + "#/$defs/" + stage,
-    schemaVersion: "2",
+    schemaVersion: stage === "study" ? "3" : "2",
     role: "TODO 目标岗位",
     basis: "TODO 写明岗位要求来源和核对依据",
     scope: "TODO 写明实际检查的目录和模块",
@@ -61,6 +63,56 @@ export function buildInputTemplate(stage) {
     pitch: "TODO 用一句话概括这个亮点",
   };
   input.matches.push(match);
+
+  if (stage === "study") {
+    const todo = "TODO 按已核对的源码填写";
+    const refs = [path + ":1"];
+    match.analysis.alternatives = todo;
+    match.analysis.failureModes = [todo, todo];
+    match.ownership = { current: "L0", target: "L2", claimable: todo, blockedBy: [] };
+    input.project = { name: "TODO 项目名" };
+    input.projectProfile = {
+      summary: todo, kind: todo, stack: [todo],
+      modules: [1, 2, 3].map((n) => ({
+        id: "M" + n, name: todo, paths: [path], responsibility: todo,
+        entry: refs[0], core: true, readOrder: n,
+      })),
+      flows: [1, 2].map((n) => ({
+        id: "F" + n, name: todo, steps: Array.from({ length: 3 }, () => ({ text: todo, ref: refs[0] })),
+        observable: todo, breaksIf: [todo],
+      })),
+      ignore: [{ paths: [path], reason: todo }],
+      shortfalls: [{ text: todo, impact: todo }],
+      verdict: {
+        rubric: Object.keys(rubricCriteria).map((id) => ({ id, met: false, evidenceRefs: [], note: todo })),
+        tier: "D", why: todo, bestAngle: todo, weakestAngle: todo,
+      },
+    };
+    input.readingRoute = [1, 2, 3, 4].map((n) => ({
+      id: "R" + n, order: n, title: todo, files: [path], symbols: [todo], goal: todo,
+      lookFor: [todo, todo], checkpoint: [todo], minutes: 25, highlightRefs: [title], evidenceRefs: refs,
+    }));
+    input.exercises = [1, 2].map((n) => ({
+      id: "EX" + n, title: todo, level: "L" + n, linkedHighlights: [title], dependsOn: ["R" + n],
+      steps: [todo, todo, todo], files: [path], commands: [todo], acceptance: [todo, todo],
+      deliverable: "docs/experiments/ex" + n + ".md", minutes: 30, risk: todo,
+    }));
+    input.studyPlan = {
+      totalDays: 3, hoursPerDay: 2,
+      days: [["R1", "R2"], ["R3", "EX1"], ["R4", "EX2"]].map((items, index) => ({
+        day: index + 1, theme: todo, items, deliverable: todo, hours: 2,
+      })),
+      milestones: [{ at: "day 3", canNow: todo }],
+    };
+    input.roleFit = { roles: [1, 2].map((n) => ({
+      role: "TODO 方向 " + n, fit: "weak", why: todo, gaps: [todo], evidenceRefs: [],
+    })) };
+    input.knowledgeMap = Array.from({ length: 6 }, (_, index) => ({
+      track: "TODO 方向 " + (1 + index % 3), topic: "TODO 主题 " + (index + 1),
+      level: "unverified", evidenceRefs: [], projectHook: todo, points: [todo],
+      questions: [], readThis: ["R1"], note: todo,
+    }));
+  }
 
   if (stage === "full") {
     const refs = [path + ":1"];

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Project Role Match v2",
-  "description": "v2 报告输入。默认是完整版，--init 会为所选阶段绑定相应定义。源码、引用关系、主打亮点和严格模式的证据校验由 CLI 完成。",
+  "title": "Project Role Match v2/v3",
+  "description": "报告输入。--init 会为所选阶段绑定相应定义，v3 学习包使用 #/$defs/study。源码、引用关系、主打亮点和严格模式的证据校验由 CLI 完成。",
   "$ref": "#/$defs/full",
   "$defs": {
     "text": { "type": "string", "pattern": "\\S" },
@@ -46,7 +46,9 @@
       "properties": {
         "flow": { "$ref": "#/$defs/text" },
         "tradeoffs": { "$ref": "#/$defs/text" },
-        "limits": { "$ref": "#/$defs/text" }
+        "limits": { "$ref": "#/$defs/text" },
+        "alternatives": { "$ref": "#/$defs/text" },
+        "failureModes": { "$ref": "#/$defs/lines", "minItems": 1, "maxItems": 4 }
       }
     },
     "question": {
@@ -262,10 +264,13 @@
       }
     },
     "project": {
-      "type": "object",
+      "$ref": "#/$defs/projectDetails",
       "required": ["name"],
+      "properties": { "name": { "$ref": "#/$defs/line" } }
+    },
+    "projectDetails": {
+      "type": "object",
       "properties": {
-        "name": { "$ref": "#/$defs/line" },
         "kind": { "$ref": "#/$defs/line" },
         "role": { "$ref": "#/$defs/line" },
         "period": { "$ref": "#/$defs/line" },
@@ -349,20 +354,25 @@
       "required": ["schemaVersion", "role", "basis", "scope", "jd", "matches", "gaps"],
       "properties": {
         "$schema": { "type": "string" },
-        "schemaVersion": { "enum": ["2", 2] },
+        "schemaVersion": { "enum": ["2", 2, "3", 3] },
         "role": { "$ref": "#/$defs/line" },
         "basis": { "$ref": "#/$defs/text" },
         "scope": { "$ref": "#/$defs/text" },
         "revision": { "$ref": "#/$defs/text" },
         "coverage": { "$ref": "#/$defs/lines", "minItems": 1, "uniqueItems": true },
         "jd": { "$ref": "#/$defs/jd" },
-        "project": { "$ref": "#/$defs/project" },
         "matches": { "type": "array", "items": { "$ref": "#/$defs/evidenceMatch" } },
         "gaps": { "type": "array", "items": { "anyOf": [{ "$ref": "#/$defs/text" }, { "$ref": "#/$defs/gap" }] } },
         "roleFit": { "$ref": "#/$defs/roleFit" },
         "targets": { "type": "array", "minItems": 1, "maxItems": 4, "items": { "$ref": "#/$defs/target" } },
-        "portfolio": { "$ref": "#/$defs/portfolio" },
-        "knowledgeMap": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/knowledge" } }
+        "portfolio": { "$ref": "#/$defs/portfolio" }
+      },
+      "if": { "properties": { "schemaVersion": { "enum": ["2", 2] } }, "required": ["schemaVersion"] },
+      "then": {
+        "properties": {
+          "project": { "$ref": "#/$defs/project" },
+          "knowledgeMap": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/knowledge" } }
+        }
       }
     },
     "interviewReport": {
@@ -375,6 +385,199 @@
       },
       "if": { "properties": { "matches": { "maxItems": 0 } }, "required": ["matches"] },
       "then": { "properties": { "gaps": { "minItems": 1 } } }
+    },
+    "studyModule": {
+      "type": "object",
+      "required": ["id", "name", "paths", "responsibility", "core", "readOrder"],
+      "properties": {
+        "id": {"$ref": "#/$defs/line", "pattern": "^M[1-9]\\d*$"},
+        "name": {"$ref": "#/$defs/line"},
+        "paths": {"type": "array", "minItems": 1, "maxItems": 8, "items": {"$ref": "#/$defs/file"}},
+        "responsibility": {"$ref": "#/$defs/line"},
+        "entry": {"$ref": "#/$defs/line", "pattern": "^[^:]+:[1-9]\\d*$"},
+        "core": {"type": "boolean"},
+        "readOrder": {"type": "integer", "minimum": 1, "maximum": 12}
+      }
+    },
+    "studyFlowStep": {
+      "type": "object",
+      "required": ["text"],
+      "properties": {
+        "text": {"$ref": "#/$defs/line"},
+        "ref": {"$ref": "#/$defs/line", "pattern": "^[^:]+:[1-9]\\d*$"}
+      }
+    },
+    "studyFlow": {
+      "type": "object",
+      "required": ["id", "name", "steps", "observable", "breaksIf"],
+      "properties": {
+        "id": {"$ref": "#/$defs/line", "pattern": "^F[1-9]\\d*$"},
+        "name": {"$ref": "#/$defs/line"},
+        "steps": {"type": "array", "maxItems": 10, "items": {"$ref": "#/$defs/studyFlowStep"}, "description": "strict 至少 3 步。"},
+        "observable": {"$ref": "#/$defs/line"},
+        "breaksIf": {"type": "array", "minItems": 1, "maxItems": 4, "items": {"$ref": "#/$defs/line"}}
+      }
+    },
+    "studyIgnore": {
+      "type": "object",
+      "required": ["paths", "reason"],
+      "properties": {
+        "paths": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/file"}},
+        "reason": {"$ref": "#/$defs/line", "not": {"const": "略"}}
+      }
+    },
+    "studyShortfall": {
+      "type": "object",
+      "required": ["text", "impact"],
+      "properties": {
+        "text": {"$ref": "#/$defs/line"},
+        "impact": {"$ref": "#/$defs/line"}
+      }
+    },
+    "studyRubricItem": {
+      "type": "object",
+      "required": ["id", "met"],
+      "properties": {
+        "id": {"enum": ["core-mechanism", "failure-handling", "tests", "measurable", "structure", "operability", "docs", "real-data"]},
+        "met": {"type": "boolean"},
+        "evidenceRefs": {"$ref": "#/$defs/refs"},
+        "note": {"type": "string"}
+      },
+      "if": {"properties": {"met": {"const": true}}},
+      "then": {"required": ["evidenceRefs"], "properties": {"evidenceRefs": {"minItems": 1}}},
+      "else": {"required": ["note"], "properties": {"note": {"$ref": "#/$defs/line"}}}
+    },
+    "studyVerdict": {
+      "type": "object",
+      "required": ["rubric", "tier", "why", "bestAngle", "weakestAngle"],
+      "properties": {
+        "rubric": {"type": "array", "minItems": 8, "maxItems": 8, "prefixItems": [{"$ref": "#/$defs/studyRubricItem", "properties": {"id": {"const": "core-mechanism"}}}, {"$ref": "#/$defs/studyRubricItem", "properties": {"id": {"const": "failure-handling"}}}, {"$ref": "#/$defs/studyRubricItem", "properties": {"id": {"const": "tests"}}}, {"$ref": "#/$defs/studyRubricItem", "properties": {"id": {"const": "measurable"}}}, {"$ref": "#/$defs/studyRubricItem", "properties": {"id": {"const": "structure"}}}, {"$ref": "#/$defs/studyRubricItem", "properties": {"id": {"const": "operability"}}}, {"$ref": "#/$defs/studyRubricItem", "properties": {"id": {"const": "docs"}}}, {"$ref": "#/$defs/studyRubricItem", "properties": {"id": {"const": "real-data"}}}]},
+        "tier": {"enum": ["A", "B", "C", "D"], "description": "按 met 数计算，至少 6 项为 A，4–5 项为 B，2–3 项为 C，其余为 D。"},
+        "why": {"$ref": "#/$defs/text", "description": "strict 至少 60 个 Unicode 码点。"},
+        "bestAngle": {"$ref": "#/$defs/line", "minLength": 12},
+        "weakestAngle": {"$ref": "#/$defs/line", "minLength": 12}
+      }
+    },
+    "projectProfile": {
+      "type": "object",
+      "required": ["summary", "kind", "stack", "modules", "flows", "ignore", "shortfalls", "verdict"],
+      "properties": {
+        "summary": {"$ref": "#/$defs/line", "maxLength": 600, "description": "strict 至少 80 个 Unicode 码点。"},
+        "kind": {"$ref": "#/$defs/line"},
+        "stack": {"type": "array", "minItems": 1, "maxItems": 12, "items": {"$ref": "#/$defs/line"}},
+        "modules": {"type": "array", "maxItems": 12, "items": {"$ref": "#/$defs/studyModule"}, "description": "strict 至少 3 个模块。"},
+        "flows": {"type": "array", "maxItems": 5, "items": {"$ref": "#/$defs/studyFlow"}, "description": "strict 至少 2 条链路。"},
+        "ignore": {"type": "array", "maxItems": 6, "items": {"$ref": "#/$defs/studyIgnore"}, "description": "strict 至少 1 项。"},
+        "shortfalls": {"type": "array", "maxItems": 5, "items": {"$ref": "#/$defs/studyShortfall"}, "description": "strict 至少 1 项。"},
+        "verdict": {"$ref": "#/$defs/studyVerdict"}
+      }
+    },
+    "studyStop": {
+      "type": "object",
+      "required": ["id", "order", "title", "files", "symbols", "goal", "lookFor", "checkpoint", "minutes", "highlightRefs"],
+      "properties": {
+        "id": {"$ref": "#/$defs/line", "pattern": "^R[1-9]\\d*$"},
+        "order": {"type": "integer", "minimum": 1, "maximum": 9007199254740991},
+        "title": {"$ref": "#/$defs/line"},
+        "files": {"type": "array", "minItems": 1, "maxItems": 6, "items": {"$ref": "#/$defs/file"}},
+        "symbols": {"type": "array", "minItems": 1, "maxItems": 8, "items": {"$ref": "#/$defs/line"}},
+        "goal": {"$ref": "#/$defs/line", "description": "strict 至少 20 个 Unicode 码点。"},
+        "lookFor": {"type": "array", "minItems": 1, "maxItems": 5, "items": {"$ref": "#/$defs/line"}, "description": "strict 至少 2 条。"},
+        "checkpoint": {"type": "array", "minItems": 1, "maxItems": 3, "items": {"$ref": "#/$defs/line"}},
+        "minutes": {"type": "integer", "minimum": 5, "maximum": 180},
+        "highlightRefs": {"$ref": "#/$defs/refs"},
+        "evidenceRefs": {"$ref": "#/$defs/refs"}
+      }
+    },
+    "studyExercise": {
+      "type": "object",
+      "required": ["id", "title", "level", "linkedHighlights", "dependsOn", "steps", "commands", "acceptance", "deliverable", "minutes"],
+      "properties": {
+        "id": {"$ref": "#/$defs/line", "pattern": "^EX[1-9]\\d*$"},
+        "title": {"$ref": "#/$defs/line"},
+        "level": {"enum": ["L1", "L2", "L3", "L4"]},
+        "linkedHighlights": {"type": "array", "minItems": 1, "maxItems": 3, "items": {"$ref": "#/$defs/line"}},
+        "dependsOn": {"type": "array", "items": {"$ref": "#/$defs/line", "pattern": "^(?:R|EX)[1-9]\\d*$"}},
+        "steps": {"type": "array", "minItems": 2, "maxItems": 8, "items": {"$ref": "#/$defs/line"}, "description": "strict 至少 3 步。"},
+        "files": {"type": "array", "items": {"$ref": "#/$defs/file"}},
+        "commands": {"type": "array", "minItems": 1, "maxItems": 6, "items": {"$ref": "#/$defs/line"}},
+        "acceptance": {"type": "array", "minItems": 1, "maxItems": 5, "items": {"$ref": "#/$defs/line"}, "description": "strict 至少 2 条。"},
+        "deliverable": {"$ref": "#/$defs/file"},
+        "minutes": {"type": "integer", "minimum": 15, "maximum": 480},
+        "risk": {"$ref": "#/$defs/line"}
+      }
+    },
+    "studyDay": {
+      "type": "object",
+      "required": ["day", "theme", "items", "deliverable", "hours"],
+      "properties": {
+        "day": {"type": "integer", "minimum": 1, "maximum": 14},
+        "theme": {"$ref": "#/$defs/line"},
+        "items": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/line", "pattern": "^(?:R|EX)[1-9]\\d*$"}},
+        "deliverable": {"$ref": "#/$defs/line"},
+        "hours": {"type": "number", "exclusiveMinimum": 0}
+      }
+    },
+    "studyMilestone": {
+      "type": "object",
+      "required": ["at", "canNow"],
+      "properties": {
+        "at": {"$ref": "#/$defs/line", "pattern": "^day (?:[1-9]|1[0-4])$"},
+        "canNow": {"$ref": "#/$defs/line"}
+      }
+    },
+    "studyPlan": {
+      "type": "object",
+      "required": ["totalDays", "hoursPerDay", "days", "milestones"],
+      "properties": {
+        "totalDays": {"type": "integer", "minimum": 3, "maximum": 14},
+        "hoursPerDay": {"type": "number", "exclusiveMinimum": 0},
+        "days": {"type": "array", "minItems": 3, "maxItems": 14, "items": {"$ref": "#/$defs/studyDay"}},
+        "milestones": {"type": "array", "minItems": 1, "maxItems": 3, "items": {"$ref": "#/$defs/studyMilestone"}}
+      }
+    },
+    "studyOwnership": {
+      "type": "object",
+      "required": ["current", "target", "claimable"],
+      "properties": {
+        "current": {"enum": ["L0", "L1", "L2", "L3", "L4"]},
+        "target": {"enum": ["L0", "L1", "L2", "L3", "L4"]},
+        "claimable": {"$ref": "#/$defs/line"},
+        "blockedBy": {"type": "array", "items": {"$ref": "#/$defs/line"}}
+      },
+      "description": "target 须不低于 current。CLI 校验练习覆盖。"
+    },
+    "studyKnowledge": {
+      "type": "object",
+      "required": ["track", "topic", "level", "projectHook", "points"],
+      "properties": {
+        "track": {"$ref": "#/$defs/line"},
+        "topic": {"$ref": "#/$defs/line"},
+        "level": {"$ref": "#/$defs/level"},
+        "evidenceRefs": {"$ref": "#/$defs/refs"},
+        "projectHook": {"$ref": "#/$defs/line"},
+        "points": {"type": "array", "minItems": 1, "maxItems": 8, "items": {"$ref": "#/$defs/line"}},
+        "questions": {"type": "array", "minItems": 0, "maxItems": 3, "items": {"$ref": "#/$defs/question"}},
+        "readThis": {"type": "array", "items": {"$ref": "#/$defs/line", "pattern": "^R[1-9]\\d*$"}},
+        "note": {"type": "string"}
+      },
+      "if": {"properties": {"level": {"enum": ["verified", "partial"]}}},
+      "then": {"required": ["evidenceRefs"], "properties": {"evidenceRefs": {"minItems": 1}}}
+    },
+    "study": {
+      "$ref": "#/$defs/interviewReport",
+      "description": "学习包及 v3 完整版输入。主打亮点需填写 alternatives、failureModes 与 ownership。引用解析、源码校验、分析深度和学习覆盖由 CLI 检查。",
+      "required": ["projectProfile", "readingRoute", "exercises", "studyPlan", "roleFit", "knowledgeMap"],
+      "properties": {
+        "schemaVersion": {"enum": ["3", 3]},
+        "projectProfile": {"$ref": "#/$defs/projectProfile"},
+        "readingRoute": {"type": "array", "items": {"$ref": "#/$defs/studyStop"}},
+        "exercises": {"type": "array", "items": {"$ref": "#/$defs/studyExercise"}},
+        "studyPlan": {"$ref": "#/$defs/studyPlan"},
+        "roleFit": {"$ref": "#/$defs/roleFit", "properties": {"roles": {"minItems": 2}}},
+        "matches": {"items": {"properties": {"ownership": {"$ref": "#/$defs/studyOwnership"}}}},
+        "knowledgeMap": {"type": "array", "items": {"$ref": "#/$defs/studyKnowledge"}, "description": "strict 至少 6 个主题、3 个方向。"}
+      }
     },
     "full": {
       "$ref": "#/$defs/interviewReport",

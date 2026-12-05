@@ -1,3 +1,4 @@
+import { studyStats } from "./report-study.mjs";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { relative, sep } from "node:path";
@@ -23,7 +24,7 @@ export function buildReceipt({ root, report, toolVersion, paths }) {
     0,
   );
   // v2 记录每条引用的位置与摘录哈希，供 verify --check-sources 检测源码变更。
-  const sourceSnapshots = report.schemaVersion === "2"
+  const sourceSnapshots = Number(report.schemaVersion) >= 2
     ? report.reportData.matches.flatMap((match) =>
         match.evidence.map(({ path, startLine, endLine, excerptSha256 }) => ({
           path,
@@ -35,7 +36,7 @@ export function buildReceipt({ root, report, toolVersion, paths }) {
     : null;
   // 回执不只记质量门禁：把岗位要求的分级与亮点一并存下来，compare 才能比较两次报告的结论，
   // 而不必重新读源码（那样等于重跑一遍分析）。
-  const comparisonSnapshot = report.schemaVersion === "2" && report.v2
+  const comparisonSnapshot = Number(report.schemaVersion) >= 2 && report.v2
     ? {
         jd: {
           source: report.v2.jdSource,
@@ -74,7 +75,8 @@ export function buildReceipt({ root, report, toolVersion, paths }) {
     // 分析时的仓库状态：compare 看结论变化，git 看代码基线，两者合起来才是一次可复现的复盘。
     ...(report.git ? { git: { head: report.git.head, dirty: report.git.dirty } } : {}),
     ...(sourceSnapshots ? { sources: sourceSnapshots } : {}),
-    ...(report.stage && report.stage !== "full" ? { stage: report.stage } : {}),
+    ...(report.stage && (report.stage !== "full" || Number(report.schemaVersion) >= 3) ? { stage: report.stage } : {}),
+    ...(report.v2?.study ? { study: studyStats(report.v2.study) } : {}),
     quality: {
       profile: report.quality.profile,
       ok: report.quality.ok,

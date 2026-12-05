@@ -1,0 +1,1158 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>预约样例 · 项目学习包</title>
+<script>
+try {
+  const theme = localStorage.getItem("project-role-match-theme");
+  if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
+} catch {}
+</script>
+<style>
+*, *::before, *::after { box-sizing: border-box; }
+:root {
+  color-scheme: light;
+  --bg: #f6f6f3;
+  --surface: #ffffff;
+  --surface-2: #f1f2ee;
+  --text: #1d2126;
+  --muted: #626b76;
+  --border: #e1e3df;
+  --border-strong: #cfd3cc;
+  --accent: #0f766e;
+  --accent-soft: #d9efec;
+  --code-bg: #eceee9;
+  --warn: #b45309;
+  --warn-soft: #fdf3e3;
+  --shadow: 0 1px 2px rgba(24, 30, 34, .05), 0 12px 32px rgba(24, 30, 34, .06);
+  --mono: ui-monospace, SFMono-Regular, "Cascadia Code", Consolas, "Liberation Mono", monospace;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #121516;
+  --surface: #191d1f;
+  --surface-2: #202527;
+  --text: #e7e9e7;
+  --muted: #9aa4a2;
+  --border: #2b3234;
+  --border-strong: #3a4244;
+  --accent: #5eead4;
+  --accent-soft: #123a36;
+  --code-bg: #242b2d;
+  --warn: #fbbf24;
+  --warn-soft: #2a2316;
+  --shadow: none;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #121516;
+    --surface: #191d1f;
+    --surface-2: #202527;
+    --text: #e7e9e7;
+    --muted: #9aa4a2;
+    --border: #2b3234;
+    --border-strong: #3a4244;
+    --accent: #5eead4;
+    --accent-soft: #123a36;
+    --code-bg: #242b2d;
+    --warn: #fbbf24;
+    --warn-soft: #2a2316;
+    --shadow: none;
+  }
+}
+html { scroll-behavior: smooth; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-size: 16px;
+  line-height: 1.75;
+  -webkit-font-smoothing: antialiased;
+}
+a { color: var(--accent); }
+code {
+  font-family: var(--mono);
+  font-size: .9em;
+  background: var(--code-bg);
+  padding: .14em .38em;
+  border-radius: 4px;
+}
+.skip {
+  position: absolute;
+  left: 16px;
+  top: 8px;
+  z-index: 30;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  transform: translateY(-200%);
+  transition: transform .15s ease;
+}
+.skip:focus { transform: translateY(0); }
+.layout {
+  display: grid;
+  grid-template-columns: 244px minmax(0, 1fr);
+  gap: clamp(32px, 4vw, 64px);
+  width: 100%;
+  max-width: 1520px;
+  margin: 0 auto;
+  padding: 48px clamp(24px, 3vw, 56px) 88px;
+}
+.sidebar {
+  position: sticky;
+  top: 32px;
+  align-self: start;
+  max-height: calc(100vh - 64px);
+  overflow: auto;
+}
+.brand {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.brand::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  vertical-align: 1px;
+}
+.sidebar nav {
+  display: grid;
+  gap: 3px;
+  margin-top: 20px;
+}
+.sidebar nav a {
+  display: flex;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  color: var(--muted);
+  text-decoration: none;
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+.sidebar nav a:hover { color: var(--text); background: var(--surface-2); }
+.sidebar nav a span {
+  flex: none;
+  padding-top: 2px;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--accent);
+}
+.sidebar-note {
+  margin: 24px 0 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+main { min-width: 0; }
+.hero {
+  padding: 4px 0 28px;
+  margin-bottom: 24px;
+  border-bottom: 1px solid var(--border);
+}
+.eyebrow {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  letter-spacing: .16em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+h1 {
+  margin: 10px 0 0;
+  font-size: clamp(30px, 4.2vw, 46px);
+  line-height: 1.12;
+  letter-spacing: -.025em;
+}
+.hero-sub {
+  margin: 12px 0 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+.card {
+  padding: 26px 28px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+.overview-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.overview h2 { margin: 0; font-size: 20px; letter-spacing: -.01em; }
+.stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.stats strong {
+  margin-right: 3px;
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 600;
+}
+.facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 16px 24px;
+  margin: 20px 0 0;
+}
+.facts > div {
+  padding-left: 12px;
+  border-left: 2px solid var(--accent-soft);
+}
+.facts dt {
+  font-size: 11px;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.facts dd { margin: 4px 0 0; font-size: 14px; }
+.facts dd p { margin: 0; }
+.summary { display: grid; gap: 10px; margin-top: 20px; }
+.summary-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--text);
+  text-decoration: none;
+  transition: border-color .15s ease;
+}
+.summary-item:hover { border-color: var(--accent); }
+.summary-item strong { color: var(--accent); font-size: 13.5px; }
+.summary-item span { color: var(--muted); font-size: 13.5px; }
+.empty { margin: 0; color: var(--muted); }
+.details-heading {
+  margin: 36px 0 4px;
+  font-size: 12px;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.match {
+  margin-top: 20px;
+  scroll-margin-top: 24px;
+}
+.match-head { display: flex; align-items: flex-start; gap: 16px; }
+.match-index {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  font-family: var(--mono);
+  font-size: 13px;
+  color: var(--muted);
+}
+.badge {
+  display: inline-block;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: .03em;
+}
+.match h2 {
+  margin: 8px 0 0;
+  font-size: 22px;
+  line-height: 1.3;
+  letter-spacing: -.01em;
+}
+.requirement {
+  margin: 16px 0 0;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  font-size: 14px;
+}
+.requirement .label {
+  display: inline-block;
+  margin-right: 10px;
+  color: var(--muted);
+  font-size: 11px;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+.block {
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 1px dashed var(--border);
+}
+.block h3 {
+  margin: 0 0 10px;
+  font-size: 11.5px;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  color: var(--muted);
+  font-weight: 600;
+}
+.block p { margin: 0 0 10px; }
+.block p:last-child { margin-bottom: 0; }
+.block ul, .block ol { margin: 0 0 10px; padding-left: 1.4em; }
+.block li { margin: 4px 0; }
+.evidence { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.evidence li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 10px;
+  font-size: 14px;
+}
+.evidence a { color: var(--accent); text-decoration: none; font-weight: 500; }
+.evidence a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.evidence .lines { color: var(--muted); font-size: 12.5px; }
+.qa {
+  margin-top: 10px;
+  padding: 0 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+.qa summary {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 13px 0;
+  list-style: none;
+  cursor: pointer;
+  font-size: 14.5px;
+  font-weight: 500;
+}
+.qa summary::-webkit-details-marker { display: none; }
+.qa summary::after {
+  content: "+";
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 18px;
+  line-height: 1;
+}
+.qa[open] summary::after { content: "−"; }
+.qa summary .q-index {
+  flex: none;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--accent);
+}
+.qa summary .q-text { min-width: 0; }
+.qa[open] { padding-bottom: 16px; }
+.qa-answer {
+  margin-top: 2px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  font-size: 14px;
+}
+.qa-answer p:first-child { margin-top: 0; }
+.gaps {
+  margin-top: 24px;
+  padding: 22px 24px;
+  border: 0;
+  border-left: 4px solid var(--warn);
+  border-radius: 4px 12px 12px 4px;
+  background: var(--warn-soft);
+  box-shadow: none;
+}
+.gaps h2 { margin: 0 0 10px; font-size: 18px; }
+.gaps ul { margin: 0; padding-left: 1.3em; }
+.gaps li { margin: 6px 0; }
+.gaps p { margin: 0; }
+.footer {
+  margin-top: 36px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 12px;
+}
+.theme-toggle {
+  position: fixed;
+  top: 20px;
+  right: 20px;
+  z-index: 20;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+  box-shadow: var(--shadow);
+}
+.theme-toggle:hover { border-color: var(--border-strong); }
+.theme-toggle .dot {
+  width: 11px;
+  height: 11px;
+  border: 1px solid var(--text);
+  border-radius: 50%;
+  background: linear-gradient(90deg, var(--text) 50%, transparent 50%);
+}
+.theme-toggle:focus-visible, .sidebar nav a:focus-visible, .summary-item:focus-visible, .qa summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+@media (max-width: 900px) {
+  .layout { grid-template-columns: 1fr; gap: 24px; padding: 28px 18px 64px; }
+  .sidebar { position: static; max-height: none; }
+  .sidebar nav { display: flex; flex-wrap: wrap; gap: 8px; }
+  .sidebar nav a {
+    padding: 6px 10px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+  }
+  .sidebar-note { display: none; }
+  .hero { padding-right: 92px; }
+}
+@media (max-width: 560px) {
+  .card { padding: 20px; border-radius: 12px; }
+  .match-head { gap: 12px; }
+  .match-index { width: 36px; height: 36px; font-size: 12px; }
+  .match h2 { font-size: 19px; }
+  .theme-toggle { top: 12px; right: 12px; padding: 7px 10px; }
+}
+@media print {
+  .sidebar, .theme-toggle, .skip { display: none; }
+  .layout { display: block; max-width: none; padding: 0; }
+  body { background: #fff; color: #000; }
+  .card { border-color: #ccc; box-shadow: none; break-inside: avoid; }
+  .match { break-inside: auto; }
+  .gaps { background: #f7f7f7; }
+  a { color: #000; }
+  details:not([open]) > *:not(summary) { display: block; }
+  details > summary::after { content: ""; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+}
+
+
+.decision-card {
+  border-left: 4px solid var(--accent);
+  background: linear-gradient(180deg, var(--accent-soft), var(--surface) 90px);
+}
+.decision-grid { display: grid; gap: 16px; margin-top: 18px; }
+.decision-grid > div { padding-left: 12px; border-left: 2px solid var(--border-strong); }
+.decision-grid dt {
+  margin: 0;
+  font-size: 11px;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.decision-grid dd { margin: 4px 0 0; font-size: 14.5px; }
+.highlight-list { margin: 4px 0 0; padding-left: 1.2em; }
+.highlight-list li { margin: 3px 0; }
+.baseline-notice {
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--warn-soft);
+  border: 1px solid var(--warn);
+  color: var(--warn);
+  font-size: 13.5px;
+}
+.jd-table-wrap {
+  margin-top: 18px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  overflow: auto;
+}
+.jd-table {
+  width: 100%;
+  min-width: 700px;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 13.5px;
+}
+.jd-table .c-id { width: 84px; }
+.jd-table .c-pri { width: 78px; }
+.jd-table .c-status { width: 106px; }
+.jd-table .c-ref { width: 202px; }
+.jd-table th {
+  padding: 11px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  text-align: left;
+  white-space: nowrap;
+}
+.jd-table td {
+  padding: 15px 16px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.jd-table tbody tr:last-child td { border-bottom: 0; }
+.jd-table tbody tr { transition: background .12s ease; }
+.jd-table tbody tr:hover { background: var(--surface-2); }
+.jd-table td code { white-space: normal; }
+.jd-table .c-req { font-size: 14px; color: var(--text); padding-right: 24px; }
+.ref-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.ref-list code { white-space: nowrap; font-size: 12px; }
+.pri { font-size: 13px; }
+.pri-bonus { color: var(--muted); }
+.status {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.status-verified { background: var(--accent-soft); color: var(--accent); }
+.status-partial { background: var(--warn-soft); color: var(--warn); }
+.status-unverified, .status-not-implemented { background: var(--code-bg); color: var(--muted); }
+.deliverable { margin-top: 22px; }
+.deliverable h3 { margin: 0 0 10px; font-size: 17px; }
+.resume { margin-top: 22px; border-color: var(--accent); }
+.resume h2 { margin: 0; font-size: 18px; }
+.resume-meta { display: flex; flex-wrap: wrap; gap: 6px 28px; margin: 14px 0 0; }
+.resume-meta > div { display: flex; gap: 8px; align-items: baseline; }
+.resume-meta dt { color: var(--muted); font-size: 11px; letter-spacing: .1em; }
+.resume-meta dd { margin: 0; font-size: 14px; }
+.resume-period { color: var(--muted); font-size: 12.5px; }
+.resume-bullets { margin: 14px 0 0; padding-left: 1.2em; }
+.resume-bullets li { margin: 6px 0; }
+.resume-plain { display: none; }
+.audit { margin-top: 14px; }
+.audit summary { cursor: pointer; color: var(--muted); font-size: 12.5px; }
+.audit .bullet-list { margin-top: 10px; }
+.layer {
+  padding: 1px 7px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 11px;
+  letter-spacing: .04em;
+}
+.mini-label {
+  display: inline-block;
+  margin: 14px 0 4px;
+  font-size: 11px;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.bullet-list { margin: 0; padding-left: 1.2em; }
+.bullet-list li { margin: 8px 0; }
+.bullet-meta { color: var(--muted); font-size: 12px; }
+.provenance { margin-top: 4px; color: var(--muted); font-size: 12px; line-height: 1.6; }
+.provenance > div + div { margin-top: 2px; }
+.script-tabs { display: grid; gap: 10px; margin-top: 6px; }
+.script-block summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 14px;
+  padding: 8px 0;
+  list-style: none;
+}
+.script-block summary::-webkit-details-marker { display: none; }
+.script-block summary::before { content: "▸ "; color: var(--accent); }
+.script-block[open] summary::before { content: "▾ "; }
+.script-refs { margin-top: 6px; color: var(--muted); font-size: 12px; }
+.script-seg + .script-seg { margin-top: 10px; }
+.seg-label {
+  display: inline-block;
+  margin-right: 8px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 11px;
+  letter-spacing: .06em;
+  vertical-align: 1px;
+}
+.excerpt { margin-top: 8px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); }
+.excerpt summary { cursor: pointer; font-size: 12.5px; }
+.excerpt pre { margin: 8px 0 0; overflow: auto; }
+.excerpt pre code { display: block; padding: 8px 10px; border-radius: 6px; background: var(--code-bg); font-size: 12.5px; line-height: 1.55; }
+.followup { margin: 6px 0; padding: 10px 14px; border-radius: 8px; background: var(--surface-2); font-size: 13.5px; }
+.followup .parent { color: var(--muted); font-size: 12px; }
+.followup .unknown { margin-top: 6px; color: var(--warn); }
+.qa-hint { margin: 0 0 10px; color: var(--muted); font-size: 12.5px; line-height: 1.6; }
+.qa-answer .unknown { margin-top: 8px; color: var(--warn); font-size: 13px; }
+.break-point { background: var(--accent-soft); border-radius: 2px; padding: 0 1px; }
+.break-point sup { margin-left: 2px; color: var(--accent); font-size: 10px; font-weight: 700; }
+.break-list { margin-top: 8px; padding: 8px 12px; border-radius: 6px; background: var(--accent-soft); font-size: 12.5px; }
+.break-list b { color: var(--accent); margin-right: 4px; }
+.break-hint { margin-top: 6px; color: var(--muted); font-size: 12px; }
+.break-note { margin-top: 6px; color: var(--accent); font-size: 12px; }
+.gaps h3 { margin: 20px 0 8px; font-size: 14px; letter-spacing: .02em; }
+.gaps h3:first-of-type { margin-top: 4px; }
+.gaps .gap-must { color: var(--warn); }
+.gaps .gap-plus, .gaps .gap-free { color: var(--muted); }
+.action-card { margin: 0 0 16px; padding: 14px 16px; border-radius: 10px; border-left: 4px solid var(--accent); background: var(--surface-2); }
+.action-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; }
+.action-tag { font-weight: 700; color: var(--accent); }
+.action-horizon { color: var(--muted); font-size: 12px; }
+.action-summary { margin: 8px 0 0; }
+.action-step { margin: 6px 0 0; font-size: 13.5px; }
+.action-step b { margin-right: 6px; color: var(--accent); }
+.action-improve { border-left-color: var(--warn); }
+.action-improve .action-tag, .action-improve .action-step b { color: var(--warn); }
+.action-switch { border-left: 4px dashed var(--warn); }
+.action-switch .action-tag, .action-switch .action-step b { color: var(--warn); }
+.script-block summary .pace { margin-left: 8px; color: var(--muted); font-size: 11.5px; font-weight: 400; }
+.seg-pace { margin-left: 6px; color: var(--muted); font-size: 11.5px; }
+.fu-layer {
+  display: inline-block;
+  margin-right: 4px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 10.5px;
+  letter-spacing: .04em;
+}
+.followup.depth-2 { margin-left: 24px; border-left: 2px solid var(--accent-soft); }
+.followup.depth-3 { margin-left: 48px; border-left: 2px solid var(--accent-soft); }
+/* 岗位适配 / 多 JD 对比 / portfolio / 八股地图 */
+.fit-grid { display: grid; gap: 14px; margin-top: 16px; }
+.fit {
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+.fit-strong { border-left-color: var(--accent); }
+.fit-medium { border-left-color: var(--warn); }
+.fit-weak { border-left-color: var(--border-strong); }
+.fit-head { display: flex; flex-wrap: wrap; gap: 10px; align-items: baseline; }
+.fit-head h3 { margin: 0; font-size: 16px; }
+.fit-badge {
+  padding: 1px 9px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.fit-medium .fit-badge { background: var(--warn-soft); color: var(--warn); }
+.fit-weak .fit-badge { background: var(--code-bg); color: var(--muted); }
+.fit-why { margin: 8px 0 0; font-size: 14px; }
+.fit-why p { margin: 0; }
+.fit-gaps { margin: 8px 0 0; padding-left: 1.2em; color: var(--muted); font-size: 13px; }
+.refs { margin-top: 8px; color: var(--muted); font-size: 12px; }
+.cmp-table { min-width: 620px; }
+.cmp-table .c-req { width: auto; }
+.cmp-table .c-pri-sm { width: 96px; }
+.cmp-table .c-num { width: 116px; }
+.cmp-table .c-verdict { width: 190px; }
+.cmp-table tr.row-current td { background: var(--accent-soft); }
+.cmp-gaps { margin: 14px 0 0; padding-left: 1.2em; color: var(--muted); font-size: 13px; }
+.cmp-gaps li + li { margin-top: 4px; }
+.pf-list { margin: 16px 0 0; padding: 0; list-style: none; display: grid; gap: 12px; }
+.pf { padding: 14px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); }
+.pf.current { border-color: var(--accent); }
+.pf-head { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
+.pf-head b { font-size: 15px; }
+.pf-meta { color: var(--muted); font-size: 12px; }
+.pf-line { margin: 6px 0 0; font-size: 13.5px; }
+.pf-note { margin: 6px 0 0; color: var(--muted); font-size: 12.5px; }
+#knowledge { margin-top: 24px; }
+.kn-coverage { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 0; }
+.kn-cov {
+  padding: 2px 10px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.kn-cov.on { border-style: solid; border-color: var(--accent); color: var(--accent); }
+.kn-group {
+  margin: 22px 0 0;
+  font-size: 11.5px;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.kn-grid { display: grid; gap: 14px; margin-top: 10px; }
+.kn { padding: 14px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+.kn-head { display: flex; flex-wrap: wrap; gap: 10px; align-items: baseline; }
+.kn-head h4 { margin: 0; font-size: 15.5px; }
+.kn-hook { margin: 8px 0 0; color: var(--muted); font-size: 13px; }
+.kn-points { margin: 8px 0 0; padding-left: 1.2em; font-size: 13.5px; }
+.kn-note { margin: 8px 0 0; color: var(--warn); font-size: 12.5px; }
+.kn .qa { margin-top: 8px; }
+.drill-link {
+  padding: 5px 14px;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  color: var(--accent);
+  font-size: 12.5px;
+  text-decoration: none;
+}
+.drill-link:hover { background: var(--accent-soft); }
+.sidebar nav a.nav-drill { color: var(--accent); }
+[data-drill-link][hidden] { display: none; }
+@media (min-width: 1180px) {
+  .decision-grid { grid-template-columns: 1fr 1fr; gap: 20px 32px; }
+  .decision-grid > div:last-child { grid-column: 1 / -1; }
+  .fit-grid { grid-template-columns: 1fr 1fr; }
+  .kn-grid { grid-template-columns: 1fr 1fr; }
+}
+@media (max-width: 900px) {
+  .jd-table { min-width: 660px; }
+  .jd-table .c-id { width: 74px; }
+  .jd-table .c-pri { width: 66px; }
+  .jd-table .c-status { width: 86px; }
+  .jd-table .c-ref { width: 134px; }
+  .jd-table th, .jd-table td { padding: 12px; }
+  .jd-table th { letter-spacing: .06em; }
+}
+@media print {
+  .jd-table-wrap { overflow: visible; border: 0; border-radius: 0; }
+  .jd-table { min-width: 0; }
+  .jd-table th { background: #f2f2f2; }
+  .decision-grid { display: block; }
+  .decision-grid > div { margin-bottom: 10px; }
+}
+
+
+.report-actions, .jd-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin: 12px 0; }
+.report-action { min-height: 32px; padding: 4px 10px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--surface); color: var(--text); font: inherit; }
+button.report-action { cursor: pointer; }
+.report-action:hover { border-color: var(--accent); }
+.resume-bullets .report-action { margin: 2px 0 2px 8px; }
+.js-action[hidden], #jd-count[hidden], [data-jd-level][hidden] { display: none; }
+#jd-count, #report-feedback { color: var(--muted); }
+.script-copy { margin: 10px 0; }
+.jd-table tr[id], .highlight-list li[id], .deliverable[id] { scroll-margin-top: 5rem; }
+@media print {
+  :root, :root[data-theme="dark"], :root:not([data-theme="light"]) {
+    color-scheme: light; --surface: #fff; --surface-2: #f5f5f5; --text: #111; --muted: #444;
+    --border: #ccc; --code-bg: #eee; --accent: #075b55; --accent-soft: #e9f4f2; --warn: #7d3708; --warn-soft: #fcf2e9;
+  }
+  .report-actions, .js-action, .jd-controls, .script-copy { display: none !important; }
+  .jd-table [data-jd-level][hidden] { display: table-row; }
+  .card.deliverable, .card.resume { break-inside: auto; }
+  .card, .script-block, .script-seg { background: #fff; }
+}
+
+.study-section { margin-top: 24px; overflow-wrap: anywhere; }
+.study-section h3 { margin-top: 22px; }
+.study-section h4 { margin-bottom: 8px; }
+.study-section .study-table { width: 100%; border-collapse: collapse; text-align: left; }
+.study-table th, .study-table td { padding: 10px 12px; border-bottom: 1px solid var(--border); vertical-align: top; }
+.study-table th { background: var(--surface-2); }
+.study-section .study-table-scroll { overflow-x: auto; }
+.study-section .study-facts { margin: 0; display: grid; gap: 8px; }
+.study-facts > div { display: grid; grid-template-columns: minmax(6em, 1fr) 4fr; gap: 12px; }
+.study-facts dt { font-weight: 700; }
+.study-facts dd { margin: 0; }
+.study-section .study-item { padding: 14px 0; border-top: 1px solid var(--border); }
+.study-section .study-item h3 { margin: 0 0 12px; }
+.study-section .study-item label { display: inline-flex; align-items: baseline; gap: 8px; cursor: pointer; }
+.study-item input { accent-color: var(--accent); }
+.study-section code { white-space: pre-wrap; overflow-wrap: anywhere; }
+@media print { .study-item { break-inside: avoid; } }
+</style>
+</head>
+<body>
+<a class="skip" href="#main">跳到正文</a>
+<div class="layout">
+<aside class="sidebar">
+<p class="brand">project-role-match</p>
+<nav aria-label="报告目录">
+<a href="#decision"><span>00</span>30 秒导读</a>
+<a href="#study-verdict">值不值得写</a>
+<a href="#study-profile">项目档案</a>
+<a href="#study-highlights">亮点清单</a>
+<a href="#study-route">源码阅读路线</a>
+<a href="#study-exercises">动手练习</a>
+<a href="#knowledge">知识地图</a>
+<a href="#study-plan">学习计划</a>
+<a href="#role-fit"><span>01</span>岗位适配</a>
+
+
+<a href="#jd-matrix"><span>04</span>岗位要求对照</a>
+<a href="#jd-JD-01"><span>JD</span>理解关系数据库唯一约束与冲突写入</a>
+<a href="#jd-JD-02"><span>JD</span>能提供负载测试与指标记录</a>
+
+
+
+
+<a href="#gaps">待核实与边界</a>
+
+</nav>
+<p class="sidebar-note">1 个亮点<br>2 条岗位要求</p>
+</aside>
+<main id="main">
+<header class="hero">
+<p class="eyebrow">项目学习包</p>
+<h1>预约样例</h1>
+<p class="hero-sub">预约样例 · 预约示例源码 · 3 个已梳理模块 · 由组合唯一约束协调重复预约的写入路径。</p>
+<div class="report-actions"><button class="report-action js-action" type="button" data-report-print hidden>打印 / 保存 PDF</button><span id="report-feedback" role="status"></span></div>
+</header>
+<section class="card study-section" id="decision"><h2>30 秒导读</h2>
+<dl class="study-facts"><div><dt>可讲深度</dt><dd>C</dd></div><div><dt>最佳角度</dt><dd>沿组合唯一键讲清重复预约如何返回已存在的编号。</dd></div><div><dt>第一站</dt><dd><a href="#study-item-R1">R1 · 进入预约处理器</a> · <code>bookings.mjs</code></dd></div><div><dt>总时长</dt><dd>阅读 90 分钟 · 练习 125 分钟 · 3 天</dd></div></dl>
+</section>
+<section class="card study-section" id="study-verdict"><h2>值不值得写</h2>
+<p><strong>可讲深度 C</strong>　SQL 的冲突目标和表约束对齐，路由与应用装配也各自集中在独立文件，适合讲清写入一致性和返回契约。夹具没有测试、监控、评测记录或真实业务规模材料，运行层的说明限于完成练习后实际观察到的结果。</p>
+<dl class="study-facts"><div><dt>最佳切入点</dt><dd>沿组合唯一键讲清重复预约如何返回已存在的编号。</dd></div><div><dt>别讲什么</dt><dd>避开生产容量、高并发成绩和完整的异常恢复能力。</dd></div></dl>
+<div class="study-table-scroll" tabindex="0" role="region" aria-label="判据、满足、证据、说明"><table class="study-table"><thead><tr><th scope="col">判据</th><th scope="col">满足</th><th scope="col">证据</th><th scope="col">说明</th></tr></thead>
+<tbody><tr><td>非 CRUD 核心机制</td><td>是</td><td><code>bookings.mjs:6</code>、<code>schema.sql:5</code></td><td>—</td></tr>
+<tr><td>失败分支与补偿</td><td>否</td><td>—</td><td>冲突写入有业务策略，异常转译与补偿未展示。</td></tr>
+<tr><td>关键分支自动化测试</td><td>否</td><td>—</td><td>示例源码中没有自动测试。</td></tr>
+<tr><td>可复跑的评测与指标</td><td>否</td><td>—</td><td>没有压测记录和复跑口径。</td></tr>
+<tr><td>分层与模块边界</td><td>是</td><td><code>server.mjs:8</code>、<code>schema.sql:5</code></td><td>—</td></tr>
+<tr><td>可运维性</td><td>否</td><td>—</td><td>夹具没有健康检查、环境配置或服务日志。</td></tr>
+<tr><td>设计与使用文档</td><td>否</td><td>—</td><td>夹具内没有运行或设计说明。</td></tr>
+<tr><td>真实规模数据或场景</td><td>否</td><td>—</td><td>没有可核验的真实预约数据。</td></tr></tbody></table></div>
+</section>
+<section class="card study-section" id="study-profile"><h2>项目档案</h2>
+<h3>这是什么</h3><p>这是面向正在学习后端写入链路的预约样例。应用装配接收外部传入的数据库对象，把预约路由挂到 API 前缀下；处理器读取用户与时段，发出参数化插入并返回数据库提供的记录编号。相同用户和时段的请求由数据库层判重，冲突处理仍尝试返回原记录编号。夹具共有三个源文件，可以逐个追踪路由、写入与约束。</p>
+<h3>技术栈与规模</h3><p>预约写入源码夹具 · Node.js、Express、PostgreSQL · 已梳理 3 个模块、2 条链路</p>
+<h3>模块地图</h3><div class="study-table-scroll" tabindex="0" role="region" aria-label="模块、职责、路径、入口、主线"><table class="study-table"><thead><tr><th scope="col">模块</th><th scope="col">职责</th><th scope="col">路径</th><th scope="col">入口</th><th scope="col">主线</th></tr></thead>
+<tbody><tr><td>M1 预约接口</td><td>读取请求参数，执行预约写入并响应编号。</td><td><code>bookings.mjs</code></td><td><code>bookings.mjs:2</code></td><td>是</td></tr>
+<tr><td>M2 数据约束</td><td>声明编号主键与用户、时段的组合唯一性。</td><td><code>schema.sql</code></td><td><code>schema.sql:5</code></td><td>是</td></tr>
+<tr><td>M3 应用装配</td><td>注册路由并将路由挂到应用的 API 前缀。</td><td><code>server.mjs</code></td><td><code>server.mjs:8</code></td><td>是</td></tr></tbody></table></div>
+<h3>端到端链路</h3><h4>F1 首次提交</h4>
+<ol><li>在应用的 API 前缀下进入预约路由。 · <code>server.mjs:8</code></li><li>处理器从请求体提取用户编号和时段编号。 · <code>bookings.mjs:3</code></li><li>插入新的组合时数据库生成记录编号。 · <code>bookings.mjs:4</code></li><li>将数据库返回对象写为 JSON 响应。 · <code>bookings.mjs:10</code></li></ol>
+<dl class="study-facts"><div><dt>可观察结果</dt><dd>经适配器接入数据库后，首次提交返回一个记录编号。</dd></div><div><dt>会在哪坏</dt><dd>调用端没有装配能解析请求体的中间件，处理器取不到输入。</dd></div></dl>
+<h4>F2 重复提交冲突处理</h4>
+<ol><li>再次提交相同的用户编号与时段编号。 · <code>bookings.mjs:2</code></li><li>组合唯一约束将此次写入识别为冲突。 · <code>schema.sql:5</code></li><li>冲突子句更新原记录的时段字段，并保留原记录编号。 · <code>bookings.mjs:6</code></li><li>处理器将该编号返回给调用方。 · <code>bookings.mjs:10</code></li></ol>
+<dl class="study-facts"><div><dt>可观察结果</dt><dd>数据库只保留该组合的一条记录，重复提交返回同一编号。</dd></div><div><dt>会在哪坏</dt><dd>数据库未应用该 DDL 时，冲突目标可能找不到对应的唯一约束。</dd></div></dl>
+<h3>可以跳过</h3><ul><li><code>server.mjs</code> · 挂载关系在第四站核对后，可跳过该文件剩余的通用 Express 工厂实现。</li></ul>
+<h3>项目短板</h3><ul><li>夹具未提供实际启动入口和数据库连接配置。 · 面试中只能描述装配接口，演示前要自行提供适配器与测试环境。</li><li>路由片段没有请求体校验或数据库错误响应。 · 被问生产接口健壮性时只讲这份处理器的范围与可补充的验证。</li></ul>
+</section>
+<section class="card study-section" id="study-highlights"><h2>亮点清单</h2>
+<article class="study-item"><h3>组合唯一约束与冲突写入</h3>
+<dl class="study-facts"><div><dt>问题是什么</dt><dd>重复预约命中用户与时段的组合唯一键，冲突更新仍会返回现有记录编号。</dd></div><div><dt>常见做法</dt><dd>常见替代是先按用户与时段查询，再在未命中时插入。两条语句之间可能有另一个请求写入，仍要处理唯一约束异常，并定义如何查询和返回已存在的记录。</dd></div><div><dt>本项目做法</dt><dd>应用先把预约路由挂到 API 前缀，处理器从请求体读取用户编号和时段编号，然后调用数据库适配器执行带冲突更新的参数化插入，最终把返回的记录编号转成 JSON。</dd></div><div><dt>为什么难</dt><dd>冲突判断和写入留在同一条 SQL 内，调用方无需在插入前单独查询。重复提交会走 UPDATE 语义，遇到触发器或审计记录时需要评估这次更新的副作用。</dd></div><div><dt>失败模式</dt><dd>冲突目标和实际索引定义不匹配时，数据库可能拒绝整个写入语句。；使用 DO NOTHING 后冲突分支没有返回行，仍要求恰好一行的数据库适配器可能抛错。</dd></div><div><dt>边界</dt><dd>唯一键只约束用户编号与时段编号的组合，所以不同用户仍能请求同一时段。夹具也未展示请求校验、数据库异常映射及通过压力测试确认的并发行为。</dd></div><div><dt>源码证据</dt><dd><code>bookings.mjs:2</code>、<code>bookings.mjs:4</code>、<code>bookings.mjs:6</code>、<code>bookings.mjs:10</code>、<code>schema.sql:5</code>、<code>server.mjs:8</code>、<code>schema.sql:2</code></dd></div><div><dt>一句话</dt><dd>用同一条写入语句让首次和重复提交都得到记录编号。</dd></div><div><dt>掌握层级</dt><dd>L0 → L2 · 当前可以解释源码，完成并记录练习后再说明自己改了哪些返回行为。</dd></div><div><dt>升级条件</dt><dd>缺少 PostgreSQL 环境时只能跑路由测试替身。</dd></div></dl></article>
+</section>
+<section class="card study-section" id="study-route"><h2>源码阅读路线</h2>
+<div class="study-table-scroll" tabindex="0" role="region" aria-label="站点、文件、目标、分钟"><table class="study-table"><thead><tr><th scope="col">站点</th><th scope="col">文件</th><th scope="col">目标</th><th scope="col">分钟</th></tr></thead>
+<tbody><tr><td><a href="#study-item-R1">R1 进入预约处理器</a></td><td><code>bookings.mjs</code></td><td>读完指出预约请求在哪个回调进入，入参如何按顺序传给数据库适配器。</td><td>25</td></tr>
+<tr><td><a href="#study-item-R2">R2 追踪冲突 SQL</a></td><td><code>bookings.mjs</code></td><td>读完解释新写入和组合键冲突分别执行哪条动作，以及调用端怎样拿到编号。</td><td>25</td></tr>
+<tr><td><a href="#study-item-R3">R3 读表定义的唯一边界</a></td><td><code>schema.sql</code></td><td>读完判断同一用户重复约同一时段与两位用户预约同一时段的区别。</td><td>20</td></tr>
+<tr><td><a href="#study-item-R4">R4 从路由前缀得到请求路径</a></td><td><code>server.mjs</code></td><td>读完能把应用的挂载前缀和预约处理器的路径拼成完整请求路径。</td><td>20</td></tr></tbody></table></div>
+<article class="study-item" id="study-item-R1"><h3><label>
+<input type="checkbox" data-study-progress="R1"><span>R1　进入预约处理器（25 分钟）</span>
+</label></h3><dl class="study-facts"><div><dt>文件</dt><dd><code>bookings.mjs</code></dd></div><div><dt>符号</dt><dd><code>router.post</code></dd></div><div><dt>目标</dt><dd>读完指出预约请求在哪个回调进入，入参如何按顺序传给数据库适配器。</dd></div></dl>
+<h4>看什么</h4><ul><li>定位注册路径与 HTTP 方法</li><li>核对请求体字段与占位参数的对应关系</li></ul><h4>自测</h4><ul><li>合上代码说出处理器交给数据库的参数顺序。</li></ul>
+<dl class="study-facts"><div><dt>关联亮点</dt><dd>组合唯一约束与冲突写入</dd></div><div><dt>证据</dt><dd><code>bookings.mjs:2</code></dd></div></dl></article>
+<article class="study-item" id="study-item-R2"><h3><label>
+<input type="checkbox" data-study-progress="R2"><span>R2　追踪冲突 SQL（25 分钟）</span>
+</label></h3><dl class="study-facts"><div><dt>文件</dt><dd><code>bookings.mjs</code></dd></div><div><dt>符号</dt><dd><code>ON CONFLICT</code></dd></div><div><dt>目标</dt><dd>读完解释新写入和组合键冲突分别执行哪条动作，以及调用端怎样拿到编号。</dd></div></dl>
+<h4>看什么</h4><ul><li>标出 SQL 冲突目标</li><li>追踪 RETURNING 结果到 JSON 响应</li></ul><h4>自测</h4><ul><li>说明改用 DO NOTHING 时现有返回假设有什么变化。</li></ul>
+<dl class="study-facts"><div><dt>关联亮点</dt><dd>组合唯一约束与冲突写入</dd></div><div><dt>证据</dt><dd><code>bookings.mjs:6</code></dd></div></dl></article>
+<article class="study-item" id="study-item-R3"><h3><label>
+<input type="checkbox" data-study-progress="R3"><span>R3　读表定义的唯一边界（20 分钟）</span>
+</label></h3><dl class="study-facts"><div><dt>文件</dt><dd><code>schema.sql</code></dd></div><div><dt>符号</dt><dd><code>UNIQUE (user_id, slot_id)</code></dd></div><div><dt>目标</dt><dd>读完判断同一用户重复约同一时段与两位用户预约同一时段的区别。</dd></div></dl>
+<h4>看什么</h4><ul><li>对照主键与组合约束</li><li>确认两个参与组合的字段均不可为空</li></ul><h4>自测</h4><ul><li>分别给出会冲突和不会冲突的数据组合。</li></ul>
+<dl class="study-facts"><div><dt>关联亮点</dt><dd>组合唯一约束与冲突写入</dd></div><div><dt>证据</dt><dd><code>schema.sql:5</code></dd></div></dl></article>
+<article class="study-item" id="study-item-R4"><h3><label>
+<input type="checkbox" data-study-progress="R4"><span>R4　从路由前缀得到请求路径（20 分钟）</span>
+</label></h3><dl class="study-facts"><div><dt>文件</dt><dd><code>server.mjs</code></dd></div><div><dt>符号</dt><dd><code>app.use(&quot;/api&quot;, router)</code></dd></div><div><dt>目标</dt><dd>读完能把应用的挂载前缀和预约处理器的路径拼成完整请求路径。</dd></div></dl>
+<h4>看什么</h4><ul><li>定位 registerBookings 接收的实参</li><li>找出数据库对象由谁传入工厂</li></ul><h4>自测</h4><ul><li>写出访问路径并解释启动端还需要提供什么。</li></ul>
+<dl class="study-facts"><div><dt>关联亮点</dt><dd>组合唯一约束与冲突写入</dd></div><div><dt>证据</dt><dd><code>server.mjs:8</code></dd></div></dl></article>
+</section>
+<section class="card study-section" id="study-exercises"><h2>动手练习</h2>
+<article class="study-item" id="study-item-EX1"><h3><label>
+<input type="checkbox" data-study-progress="EX1"><span>L1 · EX1　用测试替身跑通预约回调（50 分钟）</span>
+</label></h3><dl class="study-facts"><div><dt>依赖</dt><dd><code>R1</code>、<code>R4</code></dd></div><div><dt>关联亮点</dt><dd>组合唯一约束与冲突写入</dd></div><div><dt>文件</dt><dd><code>bookings.mjs</code></dd></div></dl>
+<h4>步骤</h4><ol><li>从预约夹具目录先执行语法检查，确认 Node 能解析模块。</li><li>用对象替身捕获路由回调，并传入一组用户与时段号。</li><li>记录捕获的路由路径、SQL 参数和响应对象，并画出与真实数据库的边界。</li></ol>
+<h4>命令</h4><ul><li><code>node --check bookings.mjs</code></li><li><code>node --input-type=module -e &#39;import { registerBookings } from &quot;./bookings.mjs&quot;; let handle; registerBookings({post(path, callback) { console.log(path); handle = callback; }}, {one(sql, args) { console.log(sql, args); return {id: 1}; }}); await handle({body: {userId: 7, slotId: 11}}, {json: console.log});&#39;</code></li></ul>
+<h4>验收</h4><ul><li>终端出现 /bookings、参数 7 与 11 和对象 id 为 1。</li><li>记录明确标出数据库适配器使用替身，本轮只验证回调与参数。</li></ul>
+<dl class="study-facts"><div><dt>产出</dt><dd><code>docs/experiments/booking-route.md</code></dd></div><div><dt>风险</dt><dd>该探针直接调用处理器，无法验证线上网络、数据库和应用中间件行为。</dd></div></dl></article>
+<article class="study-item" id="study-item-EX2"><h3><label>
+<input type="checkbox" data-study-progress="EX2"><span>L2 · EX2　对照冲突更新与忽略冲突的返回值（75 分钟）</span>
+</label></h3><dl class="study-facts"><div><dt>依赖</dt><dd><code>R2</code>、<code>R3</code>、<code>EX1</code></dd></div><div><dt>关联亮点</dt><dd>组合唯一约束与冲突写入</dd></div><div><dt>文件</dt><dd><code>bookings.mjs</code>、<code>schema.sql</code></dd></div></dl>
+<h4>步骤</h4><ol><li>在一次性 PostgreSQL 环境打开交互会话，开始事务并载入本目录的 schema.sql。</li><li>从 bookings.mjs 抄出带 DO UPDATE 的完整 SQL，将占位符替换为两组可辨别的常量并重复其中一组，记下返回行。</li><li>把本地 bookings.mjs 的冲突动作改成 DO NOTHING，使用 EX1 命令核对生成的 SQL。</li><li>用同一组已存在的常量执行改过的 SQL，比较返回行数量；回滚数据库事务，保存本地 diff 和观察记录。</li></ol>
+<h4>命令</h4><ul><li><code>psql -X -v ON_ERROR_STOP=1</code></li><li><code>BEGIN;</code></li><li><code>\i schema.sql</code></li><li><code>node --check bookings.mjs</code></li><li><code>node --input-type=module -e &#39;import { registerBookings } from &quot;./bookings.mjs&quot;; let handle; registerBookings({post(path, callback) { console.log(path); handle = callback; }}, {one(sql, args) { console.log(sql, args); return {id: 1}; }}); await handle({body: {userId: 7, slotId: 11}}, {json: console.log});&#39;</code></li><li><code>ROLLBACK;</code></li></ul>
+<h4>验收</h4><ul><li>记录 DO UPDATE 与 DO NOTHING 在相同组合键冲突时各返回多少行，并附执行语句。</li><li>报告附本地 SQL 改动 diff，并解释适配器需要核对何种零行错误。</li></ul>
+<dl class="study-facts"><div><dt>产出</dt><dd><code>docs/experiments/booking-conflict-return.md</code></dd></div><div><dt>风险</dt><dd>需要本地 PostgreSQL 和 psql。请选择一次性空数据库，事务结束后回滚。Node 命令另开终端执行。</dd></div></dl></article>
+</section>
+<section class="card" id="knowledge">
+<div class="overview-head"><h2>知识地图</h2></div>
+<p class="hero-sub">标「已证实 / 部分证实」的按本项目源码讲；标「未证实」的是通用八股，只讲原理，不要往项目上靠。</p>
+<h3 class="kn-group">接口与装配</h3>
+<div class="kn-grid"><article class="kn">
+<div class="kn-head"><span class="status status-unverified">未证实</span><h4>前缀挂载</h4></div>
+<p class="kn-hook">项目里的落点：应用工厂挂载路由，夹具不展示监听逻辑。</p>
+<ul class="kn-points"><li>组合前缀与子路径才能定位 HTTP 入口。</li></ul>
+<p>读哪一站：R4</p>
+<p class="kn-note">缺口：可以核对挂载代码，实际 HTTP 接入尚未运行。</p>
+
+<div class="refs">依据：<code>server.mjs:8</code></div></article><article class="kn">
+<div class="kn-head"><span class="status status-partial">部分证实</span><h4>参数化绑定</h4></div>
+<p class="kn-hook">项目里的落点：写入 SQL 使用两个参数占位符。</p>
+<ul class="kn-points"><li>对齐占位位置与绑定数组顺序。</li></ul>
+<p>读哪一站：R1</p>
+
+
+<div class="refs">依据：<code>bookings.mjs:4</code></div></article></div>
+<h3 class="kn-group">存储与建模</h3>
+<div class="kn-grid"><article class="kn">
+<div class="kn-head"><span class="status status-partial">部分证实</span><h4>组合唯一性</h4></div>
+<p class="kn-hook">项目里的落点：表约束在用户编号和时段编号上生效。</p>
+<ul class="kn-points"><li>更改其中一列可以得到不同组合。</li></ul>
+<p>读哪一站：R3</p>
+
+
+<div class="refs">依据：<code>schema.sql:5</code></div></article><article class="kn">
+<div class="kn-head"><span class="status status-partial">部分证实</span><h4>生成式主键</h4></div>
+<p class="kn-hook">项目里的落点：表定义将预约编号与业务组合键分开。</p>
+<ul class="kn-points"><li>组合判重与对外记录标识是两个字段职责。</li></ul>
+<p>读哪一站：R3</p>
+
+
+<div class="refs">依据：<code>schema.sql:2</code></div></article></div>
+<h3 class="kn-group">事务与一致性</h3>
+<div class="kn-grid"><article class="kn">
+<div class="kn-head"><span class="status status-verified">已证实</span><h4>冲突更新</h4></div>
+<p class="kn-hook">项目里的落点：预约路由装配的写入代码明确配置冲突动作。</p>
+<ul class="kn-points"><li>比较更新原行和忽略冲突的返回差异。</li></ul>
+<p>读哪一站：R2</p>
+
+
+<div class="refs">依据：<code>bookings.mjs:6</code>、<code>server.mjs:8</code></div></article><article class="kn">
+<div class="kn-head"><span class="status status-partial">部分证实</span><h4>单行返回约定</h4></div>
+<p class="kn-hook">项目里的落点：处理器直接使用写入返回结果响应。</p>
+<ul class="kn-points"><li>修改 SQL 前确认适配器对零行的处理语义。</li></ul>
+<p>读哪一站：R2</p>
+
+
+<div class="refs">依据：<code>bookings.mjs:6</code>、<code>bookings.mjs:10</code></div></article></div>
+</section>
+<section class="card study-section" id="study-plan"><h2>学习计划</h2>
+<p>3 天，每天预计 2 小时。</p>
+<div class="study-table-scroll" tabindex="0" role="region" aria-label="天、主题、内容、产出、小时"><table class="study-table"><thead><tr><th scope="col">天</th><th scope="col">主题</th><th scope="col">内容</th><th scope="col">产出</th><th scope="col">小时</th></tr></thead>
+<tbody><tr><td>1</td><td>跑通回调与路由装配</td><td><a href="#study-item-R1">R1</a>、<a href="#study-item-R4">R4</a>、<a href="#study-item-EX1">EX1</a></td><td>保存路由探针与逐层入口记录</td><td>2</td></tr>
+<tr><td>2</td><td>理解约束与冲突语句</td><td><a href="#study-item-R2">R2</a>、<a href="#study-item-R3">R3</a></td><td>画出首次和重复提交的返回路径，预留时间搭建一次性数据库</td><td>2</td></tr>
+<tr><td>3</td><td>对照 SQL 返回契约</td><td><a href="#study-item-EX2">EX2</a></td><td>录下两种 SQL 的返回行与本地 diff，再练习说明限制</td><td>2</td></tr></tbody></table></div>
+<h3>里程碑</h3><ul><li>day 1 · 能给出完整访问路径和真实数据库的装配点。</li><li>day 3 · 能凭对照结果解释修改对调用方返回契约的影响。</li></ul>
+</section>
+<section class="card study-section" id="role-fit"><h2>岗位适配</h2>
+
+<div class="study-table-scroll" tabindex="0" role="region" aria-label="岗位、适配度、理由、短板、证据"><table class="study-table"><thead><tr><th scope="col">岗位</th><th scope="col">适配度</th><th scope="col">理由</th><th scope="col">短板</th><th scope="col">证据</th></tr></thead>
+<tbody><tr><td>后端开发</td><td>强</td><td>可以串起 API 挂载、参数化 SQL 和组合唯一约束。</td><td>缺完整服务启动和异常映射。</td><td><code>bookings.mjs:6</code>、<code>server.mjs:8</code></td></tr>
+<tr><td>接口测试开发</td><td>中</td><td>首次和重复提交提供清晰的黑盒场景与验收条件。</td><td>需要补自动化测试及真实适配器。</td><td><code>bookings.mjs:2</code>、<code>schema.sql:5</code></td></tr></tbody></table></div>
+</section>
+
+
+<section class="card" id="jd-matrix" style="margin-top:24px">
+<div class="overview-head"><h2>岗位要求逐条对照</h2><div class="stats"><span><strong>2</strong>条要求</span></div></div>
+<p class="hero-sub">后端开发通用岗位画像（AI 生成，非用户 JD） · 通用岗位画像</p>
+<p class="hero-sub"><strong>判断依据</strong>　按预约夹具中的路由、SQL 与挂载证据评估后端学习价值。<br><strong>检查范围</strong>　仅核对三个源文件，运行行为留给练习验证。</p>
+<div class="jd-controls js-action" hidden>
+<label for="jd-status-filter">匹配度</label>
+<select class="report-action" id="jd-status-filter" aria-controls="jd-rows">
+<option value="">全部</option><option value="verified">已证实</option><option value="partial">部分证实</option><option value="unverified">未证实</option><option value="not-implemented">明确未实现</option>
+</select>
+<span id="jd-count" role="status"></span>
+</div>
+<div class="jd-table-wrap"><table class="jd-table">
+<colgroup><col class="c-id"><col class="c-req"><col class="c-pri"><col class="c-status"><col class="c-ref"></colgroup>
+<thead><tr><th>编号</th><th>要求</th><th>优先级</th><th>匹配度</th><th>证据引用</th></tr></thead>
+<tbody id="jd-rows"><tr id="jd-row-1" data-jd-level="verified"><td><code>JD-01</code></td><td class="c-req">理解关系数据库唯一约束与冲突写入</td><td><span class="pri">必备</span></td><td><span class="status status-verified">已证实</span></td><td><span class="ref-list"><code>schema.sql:5</code><code>bookings.mjs:6</code><code>server.mjs:8</code></span></td></tr>
+<tr id="jd-row-2" data-jd-level="unverified"><td><code>JD-02</code></td><td class="c-req">能提供负载测试与指标记录</td><td><span class="pri pri-bonus">加分</span></td><td><span class="status status-unverified">未证实</span></td><td>—</td></tr></tbody>
+</table></div>
+</section>
+<h2 class="details-heading">岗位要求下钻（证据分析）</h2>
+<article class="card match" id="jd-JD-01">
+<div class="match-head"><span class="match-index">JD-01</span><div><span class="badge status-verified">已证实</span><h2>理解关系数据库唯一约束与冲突写入</h2></div></div>
+<p class="requirement"><span class="label">优先级</span>必备</p>
+<div class="block"><h3>证据来源：组合唯一约束与冲突写入</h3><p class="requirement"><span class="label">数据库与数据一致性</span>解释唯一约束、冲突写入和接口返回之间的关系。</p><ul class="evidence"><li><code>bookings.mjs:6</code><span class="lines">第 6–7 行</span><span class="layer">实现</span></li>
+<li><code>schema.sql:5</code><span class="lines">第 5 行</span><span class="layer">实现</span></li>
+<li><code>server.mjs:8</code><span class="lines">第 8–9 行</span><span class="layer">接入</span></li></ul></div>
+<div class="block"><h3>该亮点的其他证据</h3><ul class="evidence"><li><code>bookings.mjs:2</code><span class="lines">第 2–3 行</span><span class="layer">入口</span></li>
+<li><code>bookings.mjs:4</code><span class="lines">第 4–5 行</span><span class="layer">实现</span></li>
+<li><code>bookings.mjs:10</code><span class="lines">第 10 行</span><span class="layer">实现</span></li>
+<li><code>schema.sql:2</code><span class="lines">第 2 行</span><span class="layer">实现</span></li></ul></div>
+<div class="block"><h3>项目做法</h3><p>重复预约命中用户与时段的组合唯一键，冲突更新仍会返回现有记录编号。</p></div><div class="block"><h3>执行流程</h3><p>应用先把预约路由挂到 API 前缀，处理器从请求体读取用户编号和时段编号，然后调用数据库适配器执行带冲突更新的参数化插入，最终把返回的记录编号转成 JSON。</p></div>
+<div class="block"><h3>设计取舍</h3><p>冲突判断和写入留在同一条 SQL 内，调用方无需在插入前单独查询。重复提交会走 UPDATE 语义，遇到触发器或审计记录时需要评估这次更新的副作用。</p></div>
+<div class="block"><h3>适用边界</h3><p>唯一键只约束用户编号与时段编号的组合，所以不同用户仍能请求同一时段。夹具也未展示请求校验、数据库异常映射及通过压力测试确认的并发行为。</p></div>
+<div class="block"><h3>面试讲法</h3><p>从组合键说到 RETURNING 的返回行，解释当前适配器为何要求一条记录。</p></div>
+<div class="block"><h3>面试追问与答题要点</h3><p class="qa-hint">主问题通常是面试官最先问的。答案先讲本项目源码能证实的行为，再讲通用原理；标注为「通用原理」的部分不计入本项目证据，也不写进简历。</p>
+<details class="qa">
+<summary><span class="q-index">Q1</span><span class="q-text">唯一约束覆盖什么？</span></summary>
+<div class="qa-answer"><p>按用户编号与时段编号这一对值判重。</p><div class="unknown">不会时：回到 DDL 的两列定义后再说明边界。</div></div>
+</details>
+<details class="qa">
+<summary><span class="q-index">Q2</span><span class="q-text">冲突为什么还能返回编号？</span></summary>
+<div class="qa-answer"><p>DO UPDATE 产生一条更新结果，随后 RETURNING 取该行编号。</p><div class="unknown">不会时：先说源码中的更新分支，再核对数据库返回语义。</div></div>
+</details>
+<details class="qa">
+<summary><span class="q-index">Q3</span><span class="q-text">替换为 DO NOTHING 会怎样？</span></summary>
+<div class="qa-answer"><p>冲突时没有写入结果行，调用方的单行契约需要再验证。</p><div class="unknown">不会时：只描述源码差异，并用 EX2 的对照验证。</div></div>
+</details></div>
+</article>
+<article class="card match" id="jd-JD-02">
+<div class="match-head"><span class="match-index">JD-02</span><div><span class="badge status-unverified">未证实</span><h2>能提供负载测试与指标记录</h2></div></div>
+<p class="requirement"><span class="label">优先级</span>加分　<span class="label">说明</span>夹具只有路由和 DDL，没有负载脚本与实测记录。</p>
+<div class="block"><h3>证据来源</h3><p class="empty">无命中证据，见待核实事项。</p></div>
+</article>
+
+
+
+<section class="gaps" id="gaps"><h2>待核实与边界</h2><h3 class="gap-plus">有余力再补（加分项还没有证据）</h3>
+<ul><li><strong>JD-02　能提供负载测试与指标记录</strong>：未证实。补上证据前，面试时按「未验证」说明，不宣称已实现。</li></ul>
+<h3 class="gap-free">面试时说明即可（主动披露的边界）</h3>
+<ul><li><p>当前未连接真实 PostgreSQL 或启动 HTTP 服务，练习结果由读者执行后填写。</p></li></ul></section>
+
+<footer class="footer">由 project-role-match 生成 · 源码位置相对于项目根目录</footer>
+</main>
+</div>
+<button class="theme-toggle" id="theme-toggle" type="button" aria-label="切换主题"><span class="dot" aria-hidden="true"></span><span id="theme-label">深色</span></button>
+<script>
+
+(() => {
+  const button = document.querySelector("[data-report-print]");
+  if (!button) return;
+  button.hidden = false;
+  button.addEventListener("click", () => window.print());
+  let opened = [];
+  window.addEventListener("beforeprint", () => {
+    opened.push(...document.querySelectorAll("main details:not([open])"));
+    opened.forEach((detail) => { detail.open = true; });
+  });
+  window.addEventListener("afterprint", () => {
+    opened.forEach((detail) => { detail.open = false; });
+    opened = [];
+  });
+})();
+
+(() => {
+  const feedback = document.getElementById("report-feedback");
+  const copy = async (button) => {
+    const text = document.getElementById(button.dataset.copy)?.textContent;
+    if (!text || button.getAttribute("aria-disabled") === "true") return;
+    const label = button.textContent;
+    button.setAttribute("aria-disabled", "true");
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const area = document.createElement("textarea");
+      area.value = text;
+      area.readOnly = true;
+      area.style.position = "fixed";
+      area.style.opacity = "0";
+      document.body.append(area);
+      let copied = false;
+      try {
+        area.select();
+        copied = document.execCommand("copy");
+      } catch {} finally {
+        area.remove();
+        button.focus({ preventScroll: true });
+      }
+      if (!copied) {
+        button.removeAttribute("aria-disabled");
+        window.prompt("请选择并手动复制", text);
+        return;
+      }
+    }
+    feedback.textContent = "已复制到剪贴板";
+    button.textContent = "已复制";
+    window.setTimeout(() => {
+      button.textContent = label;
+      button.removeAttribute("aria-disabled");
+    }, 900);
+  };
+  document.querySelectorAll("[data-copy]").forEach((button) => {
+    button.hidden = false;
+    button.addEventListener("click", () => copy(button));
+  });
+
+  const filter = document.getElementById("jd-status-filter");
+  if (!filter) return;
+  const count = document.getElementById("jd-count");
+  const rows = [...document.querySelectorAll("[data-jd-level]")];
+  const applyFilter = () => {
+    let shown = 0;
+    for (const row of rows) {
+      row.hidden = Boolean(filter.value && row.dataset.jdLevel !== filter.value);
+      if (!row.hidden) shown++;
+    }
+    count.textContent = "显示 " + shown + " / " + rows.length + " 条";
+  };
+  filter.closest(".jd-controls").hidden = false;
+  filter.addEventListener("change", applyFilter);
+  document.querySelectorAll("a[data-jd-row]").forEach((link) => {
+    link.addEventListener("click", () => {
+      const row = document.getElementById(link.dataset.jdRow);
+      if (row.hidden) {
+        filter.value = "";
+        applyFilter();
+      }
+    });
+  });
+  applyFilter();
+})();
+</script>
+<script>
+(() => {
+  const root = document.documentElement;
+  const button = document.getElementById("theme-toggle");
+  const label = document.getElementById("theme-label");
+  const current = () => root.dataset.theme || (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+  const sync = () => {
+    const dark = current() === "dark";
+    label.textContent = dark ? "浅色" : "深色";
+    button.setAttribute("aria-label", dark ? "切换到浅色主题" : "切换到深色主题");
+  };
+  button.addEventListener("click", () => {
+    const next = current() === "dark" ? "light" : "dark";
+    root.dataset.theme = next;
+    try { localStorage.setItem("project-role-match-theme", next); } catch {}
+    sync();
+  });
+  sync();
+})();
+</script>
+<script>
+(() => {
+  document.querySelectorAll("[data-study-progress]").forEach((box) => {
+    // pathname contains the final filename, including the publication collision suffix.
+    const key = "project-role-match.study:" + location.pathname + ":" + box.dataset.studyProgress;
+    try { box.checked = localStorage.getItem(key) === "1"; } catch {}
+    box.addEventListener("change", () => {
+      try { localStorage.setItem(key, box.checked ? "1" : "0"); } catch {}
+    });
+  });
+})();
+</script>
+</body>
+</html>

@@ -1,3 +1,4 @@
+import { studyCoverageChecks, studyLength } from "./report-study.mjs";
 import { evidenceId } from "./report-evidence.mjs";
 import { estimateSpeech, formatDuration } from "./report-pace.mjs";
 
@@ -135,7 +136,7 @@ export function evaluateReportQuality({ input, report, coverage, profile, schema
   }
 
   const qualityGates = requiresInterview ? [gates.structure, gates.questions, gates.coverage] : [gates.structure];
-  if (schemaVersion === "2") {
+  if (Number(schemaVersion) >= 2) {
     const requirements = v2.jdItems.map((item) => ({ item, label: `jd item ${item.id}` }));
     for (const [targetIndex, target] of (v2.targets ?? []).entries()) {
       for (const [itemIndex, item] of target.items.entries()) {
@@ -281,30 +282,34 @@ export function evaluateReportQuality({ input, report, coverage, profile, schema
           }
         }
       }
-      if (v2.knowledgeMap?.length) {
-        const disclosed = report.gaps.join("\n");
-        const knowledgeCoverage = v2.knowledgeCoverage ?? [];
-        const missing = knowledgeCoverage.filter(
-          ({ covered, label }) => !covered && !disclosed.includes(label),
-        );
-        practice.knowledge = {
-          topics: v2.knowledgeMap.length,
-          covered: knowledgeCoverage.filter(({ covered }) => covered).length,
-          missing: missing.map(({ label }) => label),
-        };
-        if (missing.length) {
-          record(
-            practice,
-            severity,
-            `knowledgeMap 缺少核心主题：${missing.map(({ label }) => label).join("、")}；补主题，或在 gaps 里写明本项目没涉及 (practice)`,
+      if (!v2.study) {
+        if (v2.knowledgeMap?.length) {
+          const disclosed = report.gaps.join("\n");
+          const knowledgeCoverage = v2.knowledgeCoverage ?? [];
+          const missing = knowledgeCoverage.filter(
+            ({ covered, label }) => !covered && !disclosed.includes(label),
           );
+          practice.knowledge = {
+            topics: v2.knowledgeMap.length,
+            covered: knowledgeCoverage.filter(({ covered }) => covered).length,
+            missing: missing.map(({ label }) => label),
+          };
+          if (missing.length) {
+            record(
+              practice,
+              severity,
+              `knowledgeMap 缺少核心主题：${missing.map(({ label }) => label).join("、")}；补主题，或在 gaps 里写明本项目没涉及 (practice)`,
+            );
+          }
+        } else {
+          record(practice, "warning", "未提供 knowledgeMap：索引、事务隔离、锁、缓存、MQ 五类八股没有练习题 (practice)");
         }
-      } else {
-        record(practice, "warning", "未提供 knowledgeMap：索引、事务隔离、锁、缓存、MQ 五类八股没有练习题 (practice)");
       }
       qualityGates.push(practice);
     }
   }
+
+  if (v2?.study) qualityGates.push(...evaluateStudyQuality(input, v2.study, record, severity));
 
   return {
     profile,
@@ -313,4 +318,89 @@ export function evaluateReportQuality({ input, report, coverage, profile, schema
     warnings,
     gates: qualityGates,
   };
+}
+
+function knowledgeChecks(knowledgeMap) {
+  const checks = [
+    { passes: knowledgeMap.length >= 6, message: "knowledgeMap 至少填写 6 个项目知识主题。" },
+    { passes: new Set(knowledgeMap.map(({ track }) => track)).size >= 3, message: "knowledgeMap[].track 至少涵盖 3 个方向。" },
+  ];
+  knowledgeMap.forEach(({ level, readThis, note, refs }, i) => {
+    const prefix = `knowledgeMap[${i}]`;
+    if (level === "verified" || level === "partial") {
+      checks.push({ passes: refs.length > 0, message: `${prefix}.evidenceRefs 请引用已核对的源码证据。` });
+    } else {
+      checks.push({ passes: Boolean(note), message: `${prefix}.note 请说明项目缺少什么证据或实现。` });
+    }
+    checks.push({
+      passes: readThis.length > 0 || Boolean(note),
+      message: `${prefix}.readThis 请引用阅读站点，或在 note 说明知识边界。`,
+    });
+  });
+  return checks;
+}
+
+function evaluateStudyQuality(input, study, record, severity) {
+  function gate(id, checks) {
+    const result = { id, status: "pass", checked: 0, total: checks.length, issues: [] };
+    for (const { passes, message, level } of checks) {
+      if (passes) result.checked += 1;
+      else record(result, level ?? severity, `${message} (${id})`);
+    }
+    return result;
+  }
+  const knowledge = knowledgeChecks(study.knowledgeMap);
+  const learnability = gate("learnability", [...studyCoverageChecks(study), ...knowledge]);
+  const { projectProfile, highlights, matchesByTitle, readingRoute, exercises } = study;
+  const checks = [];
+  const min = (field, length, count, unit) => checks.push({
+    passes: length >= count,
+    message: `${field} 至少填写 ${count} ${unit}，请补足具体的项目内容。`,
+  });
+  min("projectProfile.summary", studyLength(projectProfile.summary), 80, "字");
+  min("projectProfile.verdict.why", studyLength(projectProfile.verdict.why), 60, "字");
+  for (const title of highlights) {
+    const { analysis, index } = matchesByTitle.get(title);
+    for (const field of ["flow", "tradeoffs", "limits", "alternatives"]) {
+      min(`matches[${index}].analysis.${field}`, studyLength(analysis[field]), 40, "字");
+    }
+    min(`matches[${index}].analysis.failureModes`, analysis.failureModes.length, 2, "项");
+  }
+  readingRoute.forEach(({ goal, lookFor, checkpoint }, i) => {
+    min(`readingRoute[${i}].goal`, studyLength(goal), 20, "字");
+    min(`readingRoute[${i}].lookFor`, lookFor.length, 2, "项");
+    min(`readingRoute[${i}].checkpoint`, checkpoint.length, 1, "项");
+  });
+  exercises.forEach(({ steps, acceptance, commands }, i) => {
+    min(`exercises[${i}].steps`, steps.length, 3, "项");
+    min(`exercises[${i}].acceptance`, acceptance.length, 2, "项");
+    min(`exercises[${i}].commands`, commands.length, 1, "项");
+  });
+  const placeholders = /\b(?:TODO|TBD|N\/A)\b|待补充|待填写|待确认|同上|^\s*(?:\.{3}|…)\s*$/iu;
+  const sentences = new Map();
+  function scan(value, field) {
+    if (typeof value === "string") {
+      checks.push({ passes: !placeholders.test(value), level: "error", message: `${field} 含占位符，请写明真实内容。` });
+      for (const segment of value.normalize("NFKC").toLowerCase().split(/[。！？!?；;\n]|\.(?=\s|$)/u)) {
+        const sentence = segment.replace(/\s+/gu, "").trim();
+        if (studyLength(sentence) < 20) continue;
+        if (!sentences.has(sentence)) sentences.set(sentence, []);
+        sentences.get(sentence).push(field);
+      }
+    } else if (Array.isArray(value)) {
+      value.forEach((item, i) => scan(item, `${field}[${i}]`));
+    } else if (value && typeof value === "object") {
+      for (const [key, item] of Object.entries(value)) {
+        if (key !== "$schema") scan(item, field ? `${field}.${key}` : key);
+      }
+    }
+  }
+  scan(input, "");
+  for (const fields of sentences.values()) {
+    if (fields.length > 2) checks.push({
+      passes: false, level: "warning",
+      message: `${[...new Set(fields)].join("、")} 同一句出现 ${fields.length} 次，请合并重复内容。`,
+    });
+  }
+  return [learnability, gate("study-depth", checks), gate("knowledge", knowledge)];
 }

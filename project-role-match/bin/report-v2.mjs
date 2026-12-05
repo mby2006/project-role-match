@@ -1,3 +1,4 @@
+import { studyText } from "./report-study.mjs";
 import {
   buildEvidenceIndex, collectBulletProvenance, EvidenceRefError, resolveEvidenceRefs,
 } from "./report-evidence.mjs";
@@ -88,7 +89,7 @@ function hasQuantifiedClaim(text) {
 }
 
 // 字段错误统一带 code 与 field，便于 --json-errors 把定位信息结构化输出。
-const v2FieldPattern = /^((?:jd|candidate|decision|matches|project|gaps|knowledgeMap|roleFit|targets|portfolio)(?:\[[^\]]*\])?(?:\.[A-Za-z][A-Za-z0-9]*(?:\[[^\]]*\])?)*)/;
+const v2FieldPattern = /^((?:jd|candidate|decision|matches|project|gaps|knowledgeMap|roleFit|targets|portfolio|projectProfile|readingRoute|exercises|studyPlan)(?:\[[^\]]*\])?(?:\.[A-Za-z][A-Za-z0-9]*(?:\[[^\]]*\])?)*)/;
 
 function v2Error(message) {
   const error = new Error(`schemaVersion 2 input error: ${message}`);
@@ -196,7 +197,9 @@ export function remediationDetails(remediation) {
 }
 
 // Validate v2 fields and resolve references against the normalized report.
-function validateV2Input(input, report, { stage = "full", gaps = validateV2Gaps(input.gaps, stage) } = {}) {
+function validateV2Input(input, report, { stage = "full", gaps = validateV2Gaps(input.gaps, stage), version = 2 } = {}) {
+  const requiresStudy = version >= 3 && (stage === "study" || stage === "full");
+  const ignoresStudy = version >= 3 && !requiresStudy;
   const jd = input.jd;
   if (!jd || typeof jd !== "object" || Array.isArray(jd)) v2Error("jd is required and must be an object.");
   const jdSource = v2Enum(v2Text(jd.source, "jd.source"), new Set(["user-provided", "role-baseline"]), "jd.source");
@@ -279,7 +282,8 @@ function validateV2Input(input, report, { stage = "full", gaps = validateV2Gaps(
       ? ""
       : v2Text(value, `project.${name}`, { singleLine: true }));
     return {
-      name: v2Text(raw.name, "project.name", { singleLine: true }),
+      name: stage === "study" && (raw.name === undefined || (typeof raw.name === "string" && !raw.name.trim()))
+        ? "" : v2Text(raw.name, "project.name", { singleLine: true }),
       kind: optional(raw.kind, "kind"),
       role: optional(raw.role, "role"),
       period: optional(raw.period, "period"),
@@ -532,9 +536,9 @@ function validateV2Input(input, report, { stage = "full", gaps = validateV2Gaps(
   });
 
   // 八股/知识地图：技术面必问的固定主题，每个主题都要说清「本项目有没有证据」，没有就老实标成通用八股。
-  const rawKnowledge = input.knowledgeMap === undefined
+  const rawKnowledge = ignoresStudy || input.knowledgeMap === undefined
     ? null
-    : v2Array(input.knowledgeMap, "knowledgeMap", 1);
+    : v2Array(input.knowledgeMap, "knowledgeMap", requiresStudy ? 0 : 1);
   const seenTopics = new Set();
   const knowledgeMap = rawKnowledge?.map((raw, index) => {
     const field = `knowledgeMap[${index}]`;
@@ -543,7 +547,8 @@ function validateV2Input(input, report, { stage = "full", gaps = validateV2Gaps(
       v2Error(`${field}.topic duplicates ${JSON.stringify(topic)}; use a unique topic.`);
     }
     seenTopics.add(topic);
-    const category = v2Enum(
+    const track = requiresStudy ? studyText(raw.track, `${field}.track`) : undefined;
+    const category = requiresStudy ? undefined : v2Enum(
       v2Text(raw.category, `${field}.category`, { singleLine: true }),
       v2KnowledgeCategories,
       `${field}.category`,
@@ -570,16 +575,15 @@ function validateV2Input(input, report, { stage = "full", gaps = validateV2Gaps(
     if (questions.length > 3) {
       v2Error(`${field}.questions accepts at most 3 items; keep the drill short.`);
     }
-    const note = raw.note === undefined ? "" : v2Text(raw.note, `${field}.note`);
+    const note = raw.note === undefined || (requiresStudy && raw.note === "") ? "" : v2Text(raw.note, `${field}.note`);
     const refs = resolveRequirementRefs(raw.evidenceRefs, `${field}.evidenceRefs`, level, `${field}.level`);
     // 没有证据的主题必须说明项目缺什么，否则读者会以为「没写」等于「没有这个知识点」。
-    if ((level === "unverified" || level === "not-implemented") && !refs.length && !note) {
+    if (!requiresStudy && (level === "unverified" || level === "not-implemented") && !refs.length && !note) {
       v2Error(`${field}.note is required when level is "${level}" and evidenceRefs is empty; say what the project does not cover.`);
     }
     return {
       topic,
-      category,
-      categoryLabel: knowledgeCategoryLabels[category],
+      ...(requiresStudy ? { track } : { category, categoryLabel: knowledgeCategoryLabels[category] }),
       level,
       status: v2StatusByLevel[level],
       projectHook,
@@ -589,14 +593,14 @@ function validateV2Input(input, report, { stage = "full", gaps = validateV2Gaps(
       refs,
     };
   });
-  const knowledgeCoverage = coreKnowledgeCategories.map((category) => ({
+  const knowledgeCoverage = requiresStudy ? undefined : coreKnowledgeCategories.map((category) => ({
     category,
     label: knowledgeCategoryLabels[category],
     covered: knowledgeMap?.some((item) => item.category === category) ?? false,
   }));
 
   // 项目优先的「这个项目适合投什么岗」：结论由源码证据支撑，不靠岗位名反推。
-  const roleFit = input.roleFit === undefined ? null : (() => {
+  const roleFit = ignoresStudy || input.roleFit === undefined ? null : (() => {
     const value = input.roleFit;
     if (!value || typeof value !== "object" || Array.isArray(value)) {
       v2Error("roleFit must be an object with a roles array.");

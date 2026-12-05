@@ -2,10 +2,11 @@
 
 传入一个 UTF-8 JSON 对象。`--input` 接受文件路径，`--input -` 从标准输入读取。
 
-输入用顶层 `schemaVersion` 区分两代格式：
+输入用顶层 `schemaVersion` 区分三代格式：
 
 - `"1"`（缺省，不写该字段即视为 1）：旧版源码匹配报告，输出「岗位匹配总览 → 知识点详解 → 待核实」。只为兼容历史输入保留，标注 deprecated。
-- `"2"`：证据化面试作战包，输出「决策卡 → 岗位要求逐条对照 → 求职交付物 → 待核实」。**新报告一律使用 2**。
+- `"2"`：证据化面试作战包，包含岗位对照、求职交付物和待核实事项。
+- `"3"`：项目学习包，默认 `study`；显式 `full` 时在学习包基础上追加岗位投递材料。
 
 ## schemaVersion 1（旧版，deprecated）
 
@@ -64,9 +65,9 @@
 - `path` 用项目根目录相对路径、`/` 分隔；`startLine` 从 1 开始；`excerpt` 为连续完整源码行，保留缩进，可用 `\n` 表示多行。CLI 统一换行后逐行比较。
 - `finding` 和 `interview` 保持在证据能支持的范围。
 
-## schemaVersion 2（推荐，证据化作战包）
+## schemaVersion 2（证据化作战包）
 
-先运行 `node project-role-match.mjs --init --stage card --output report.json`，从可补全的模板起步。支持 `card`（默认）、`brief`、`full` 和 `improve`。模板中的 `$schema` 是本机安装目录的文件链接，所链接的 [JSON Schema](report-input.schema.json) 描述字段、枚举和结构。报告跨机器迁移时可以更新该链接或省略 `$schema`。所有真实源码引用、匹配度和严格模式的规则仍由 `check` 或 `write` 校验。
+先运行 `node project-role-match.mjs --init --stage card --output report.json`，从可补全的模板起步。支持 `card`、`brief`、`full` 和 `improve`。`--init` 默认输出 `card` 模板，v2 报告生成默认使用 `full`。模板中的 `$schema` 是本机安装目录的文件链接，所链接的 [JSON Schema](report-input.schema.json) 描述字段、枚举和结构。报告跨机器迁移时可以更新该链接或省略 `$schema`。所有真实源码引用、匹配度和严格模式的规则仍由 `check` 或 `write` 校验。
 
 在顶层写 `"schemaVersion": "2"`，并**补全下列必填字段**。校验在进入质量门禁之前完成：字段缺失、引用对不上、匹配度与证据层级矛盾、量化数字无来源，都会直接报错、非零退出、不写文件。
 
@@ -294,6 +295,50 @@ Agent 从项目清单和 Git remote 读取可核实的项目信息，角色、�
 }
 ```
 
+## schemaVersion 3（项目学习包）
+
+`schemaVersion: "3"`（也可用数字 `3`）默认进入 `study`。学习包按项目出一份；复制这份输入并补投递字段后，可显式选 `--stage full` 按岗位生成作战包。`study` 和 `full` 均要求完整学习块。`card`、`brief`、`improve` 复用 v2 的阶段校验与渲染，跳过学习块。无真实 JD 时仍填写 `jd`，用 `role-baseline` 并注明来源。
+
+~~~sh
+node project-role-match/bin/project-role-match.mjs --init --stage study --output report.json
+node project-role-match/bin/project-role-match.mjs write --root examples/booking --input examples/booking-study-report.json --stage study --quality strict
+~~~
+
+模板用 TODO 指出需填写的内容。填写后用 `check --stage study --quality strict` 核对，示例可直接运行。编辑器使用 `#/$defs/study` 检查输入形状，路径、摘录、引用关系、证据与门禁由 CLI 检查。
+
+### 字段
+
+| 字段 | 内容与校验 |
+|---|---|
+| `projectProfile.summary/kind/stack` | 单段摘要、项目类型与 1–12 项技术；摘要最多 600 个 Unicode 码点，strict 至少 80 个 |
+| `projectProfile.modules[]` | `id` 为唯一 `M*`，填写 `name`、`responsibility`、`core`、连续 `readOrder`、1–8 条存在的 `paths`；可选 `entry` 为真实 `path:startLine`；strict 要求 3–12 个模块 |
+| `projectProfile.flows[]` | `id` 为唯一 `F*`，填写 `name`、`steps[]{text,ref?}`、`observable`、1–4 条 `breaksIf`；strict 要求 2–5 条链路、每条 3–10 步 |
+| `projectProfile.ignore[]` / `shortfalls[]` | `{paths,reason}` 说明跳过的文件或目录，`{text,impact}` 说明短板及面试影响；strict 每组至少 1 条 |
+| `projectProfile.verdict` | 固定顺序的 `rubric[{id,met,evidenceRefs?,note?}]`、`tier`、`why`、`bestAngle`、`weakestAngle`；后两个字段各至少 12 个码点 |
+| `readingRoute[]` | 唯一 `R*` ID、连续 `order`、`title`、1–6 个存在的普通文件 `files`、1–8 个逐一命中的 `symbols`、`goal`、`lookFor`、`checkpoint`、`minutes`（5–180）、`highlightRefs`、可选 `evidenceRefs` |
+| `exercises[]` | 唯一 `EX*` ID、`title`、`level`（L1–L4）、1–3 条 `linkedHighlights`、无环 `dependsOn`、2–8 步 `steps`、可选 `files`、1–6 条 `commands`、1–5 条 `acceptance`、`deliverable` 项目相对路径、`minutes`（15–480）、可选 `risk` |
+| `studyPlan` | `totalDays`（3–14）、`hoursPerDay`、连续 `days[]{day,theme,items,deliverable,hours}`、1–3 个 `milestones[]{at,canNow}`（日期写成 `day 3`） |
+| `matches[].analysis` / `ownership` | 主打亮点必填 `alternatives` 与 1–4 条 `failureModes`，另填 `ownership{current,target,claimable,blockedBy?}`，目标层级须不低于当前层级。其他匹配点可提供这些扩展 |
+| `knowledgeMap[]` | 自由单行 `track` 取代固定分类；保留 v2 的 `topic/level/projectHook/points/evidenceRefs/questions/note`，可选 `readThis` 引用已有 `R*` |
+| `roleFit.roles[]` | 至少两个方向，继续使用 v2 的证据规则；`strong` 须挂实现层引用 |
+
+`readingRoute[].symbols` 按大小写敏感子串校验，每个符号至少命中本阅读站的一个文件。模块路径和跳过清单可使用目录。连字符等证据标识应以实际源码为准，所有证据 ID 使用 `path:startLine` 并指向在 `matches[].evidence[]` 中核实过的引用。练习依赖和计划内容引用现有的 `R*`、`EX*`；阅读和练习引用的亮点使用 `matches[].title`。练习产出允许指向尚未建立的文件。
+
+### 八项判档
+
+顺序为 `core-mechanism`、`failure-handling`、`tests`、`measurable`、`structure`、`operability`、`docs`、`real-data`，依次核对核心机制、失败处理、自动化测试、可复跑测量、结构、可运维性、文档、真实数据。`met=true` 需要已核实的源码证据 ID，`met=false` 要写 `note`。脚本按命中数量计算可讲深度（A 为 6–8 项，B 为 4–5 项，C 为 2–3 项，D 为 0–1 项）。`tier` 须与计算值一致，`why` 说明扣分项，`bestAngle` 给出可从源码展开的角度。
+
+### 填写与校验对照
+
+| 错误位置 | 修法 |
+|---|---|
+| `projectProfile.modules[0].paths[0]` | 核实根目录和真实路径，使用 `/` 分隔 |
+| `readingRoute[0].symbols[0]` | 在本站文件中查找符号原文，或改用确实包含该符号的普通文件 |
+| `projectProfile.verdict.tier` | 按报错给出的计算档次修正，只有拿到对应证据才调整 `met` |
+| `studyPlan.days[].items` | 把报错点名的站点或练习安排进某一天 |
+| `matches[0].ownership.target` | 为同一亮点补一项达到目标层级的练习，或把目标调到现有练习可支撑的层级 |
+| `knowledgeMap[0].track` | 填写一个适合本项目的主题方向，按需参考 [建议 track](study-tracks.json) |
+
 ## 质量门禁
 
 `--quality standard`（默认）把结构问题作为警告；`--quality strict` 在写入前阻止以下问题：
@@ -311,9 +356,15 @@ schemaVersion 2 按报告阶段启用额外门禁。
 - `resume` 在有主打亮点的完整版启用。长度建议 20–80 字，按 Unicode 码点计数，空白不计。超出范围或以「负责」「参与」「使用」开头时提示改写。关键词匹配忽略大小写、全半角和连续空白，英语词按词边界匹配。只统计复制块中的 bullet 正文，元数据、核查版和非主打亮点的 bullet 不计。已证实或部分证实的必备项缺词时，standard 提示、strict 拦截。未配置关键词或缺少项目证据的未覆盖项在两种模式下均提示。
 - `practice` 在完整版启用，管练面试的四件事：主打亮点的主问题缺 `whenUnknown`（strict 报错，其他匹配点只警告）；`knowledgeMap` 缺索引/事务隔离/锁/缓存/MQ 任一类且没在 `gaps` 写明（strict 报错）；追问树只有一层、讲稿预计时长超出目标 20%、完全没填 `knowledgeMap`（只警告）。`checked` 是有兜底说法的主问题数，`total` 是主问题总数；另附 `whenUnknown`、`followupDepth`、`knowledge` 三个明细。
 
+v3 学习包和完整版增加三道门禁，按 `standard` 警告、`strict` 拦截处理。路径、符号、字段类型和引用等契约错误在两种模式下都直接报错。
+
+- `learnability` 检查档案下限、阅读站数与 90 分钟阅读总量、每条主打亮点的站点和练习覆盖、L1 与 L2+、目标掌握层级、计划全覆盖与总工时偏差 ≤30%，以及知识主题覆盖。阅读站数下限为 `max(4, min(20, modules.length, highlights.length × 2))`，练习下限为 `max(2, highlights.length)`。
+- `study-depth` 检查摘要至少 80 字、判档理由至少 60 字；主打亮点四项分析各至少 40 字、两种失败模式；每站目标至少 20 字、两条观察点、一条自测；每练习三步、至少一条命令和两条验收。占位符在两种模式下均报错；规范化后的长句出现超过两次只给提示。
+- `knowledge` 要求至少六个主题、三个 track，`verified/partial` 有源码证据，`unverified/not-implemented` 有说明；每个主题要有 `readThis` 或 `note`。v3 完整版的 `practice` 保留主问题退路、追问层数和讲稿时长检查。
+
 ## 输出
 
-`check` 校验输入与源码，`write` 校验通过后保存同名 Markdown、独立 HTML 和门禁回执。完整版包含可练问题时会生成同名 `.drill.html` 练习页。用生成的文件名打开报告时，HTML 里的练习入口会指向同目录、同序号的练习页。成功时标准输出为 JSON，含 `ok`、`matches`、`citations`、`quality`；写入时另含 `path`（Markdown）、`htmlPath`、`receiptPath`，有练习页时加 `drillPath` 与 `drillItems`，v2 另含 `inputPath`（原始输入）。`quality` 含 `profile`、`ok`、`gates`、`errors`、`warnings`。失败时返回非零退出码并输出原因。`schemaVersion` 不出现在 stdout 与回执中。
+`check` 校验输入与源码，`write` 校验通过后保存同名 Markdown、独立 HTML 和门禁回执。完整版包含可练问题时会生成同名 `.drill.html` 练习页。用生成的文件名打开报告时，HTML 里的练习入口会指向同目录、同序号的练习页。成功时标准输出为 JSON，含 `ok`、`matches`、`citations`、`quality`；写入时另含 `path`（Markdown）、`htmlPath`、`receiptPath`，有练习页时加 `drillPath` 与 `drillItems`，v2 和 v3 的非学习包阶段另含 `inputPath`（原始输入）。`quality` 含 `profile`、`ok`、`gates`、`errors`、`warnings`。失败时返回非零退出码并输出原因。`schemaVersion` 不出现在 stdout 与回执中。
 
 **`check --format markdown`** 直接输出报告正文（与 `.md` 同源），供纯聊天交付使用，避免 Agent 自己重渲染后与校验结果不一致；`--format json` 是默认值，只允许 `json`/`markdown`，`write` 不接受 `markdown`。
 
@@ -346,7 +397,9 @@ node "<Skill目录>/bin/project-role-match.mjs" compare \
 
 `--stage improve` 输出专门的补强清单，按必备要求、加分要求、其他待核实事项排序。支持 `check --format markdown`，`write` 产物带 `-improve` 后缀。输入保留 `role`、`basis`、`scope`、`jd`、`matches`、`gaps`；匹配点只需 `title` 和 `evidence`。`candidate`、`decision` 和面试交付物可以省略。此阶段校验引用、匹配点标题唯一性、JD 证据和补强字段。
 
-`--stage full`（默认）产出完整作战包。其他阶段适用于 `schemaVersion: "2"`。
+`--stage study` 要求 v3，产出按项目名命名的 `YYYY-MM-DD-项目名-学习包.md`、`.html`、`.receipt.json`。岗位下钻和知识地图照常显示；学习包阶段跳过简历、讲稿、追问树和独立练习页。
+
+`--stage full` 按岗位名生成完整作战包，是 v1/v2 默认阶段。v3 需要显式指定 `full`，在学习包章节后追加简历和讲稿。v1 只允许 `full`，v2 支持除 `study` 外的四个阶段。
 
 ### 回执
 
@@ -365,6 +418,8 @@ node "<Skill目录>/bin/project-role-match.mjs" compare \
 `write` 在报告目录内创建 `.pending-<报告名>/` 独占序号，写完并关闭全部暂存文件后，再用硬链接逐个发布到正式路径，最后发布回执。这样每个正式文件在出现时已写完，回执出现时整组文件已发布。`compare` 用同一机制，Markdown 先发布，HTML 最后发布。输出所在文件系统须支持同卷硬链接。
 
 进程中断后，`list` 会显示保留的暂存目录。再次运行原命令会另选序号。确认原进程已退出后，可核查旧序号的结果。若正式回执存在并通过 `verify`，可保留正式文件并清理该序号的暂存目录。若回执缺失，只清理确认与暂存文件为同一硬链接的正式产物和暂存目录。对比报告以正式 Markdown 和 HTML 都存在且对应暂存文件为准。若 CLI 报告清理失败，错误会包含原始失败和未清理的路径。
+
+v3 回执记录 `stage`。学习包和 v3 完整版额外记录 `study` 摘要，含 `tier`、`modules`、`flows`、`readingStops`、`readingMinutes`、`exercises`、`planDays` 和 `knowledgeTopics`。`list --format markdown` 显示档次和阅读站点。`verify --check-sources` 继续核对回执记录的证据摘录。
 
 ### 校验回执
 
